@@ -47,6 +47,7 @@ async function profile(gid,data){
  const workspace=el('div',main,'','imm-player-grid')
  const panel=(name)=>{const card=el('section',workspace,'','card');el('h3',card,name);return card}
  const calendar=panel('Мои ближайшие сборы');if(!data.upcoming?.length)el('p',calendar,'Нет предстоящих сборов с вашим участием.');for(const r of data.upcoming||[])el('p',calendar,r.name+' · '+new Date(r.start*1000).toLocaleString('ru'))
+ const member08=panel('Карточка участника');card08(member08,gid).catch(()=>el('p',member08,'Карточка доступна участникам клана.'))
  const wipePanel=panel('WIPE CENTER');wipeCenter(wipePanel,gid).catch(e=>el('p',wipePanel,e.message==='403'?'Раздел недоступен: проверьте роль и модуль сборов.':'Не удалось загрузить готовность к вайпу.'))
  const activity=panel('Моя активность');if(!data.days?.length)el('p',activity,'Нет данных.');for(const [date,msg,sec] of data.days||[])el('p',activity,date+' · '+msg+' сообщ. · '+Math.round(sec/60)+' мин')
  const leave=panel('Отпуск');el('p',leave,data.leave*1000>Date.now()?'До '+new Date(data.leave*1000).toLocaleString('ru'):'Нет активного отпуска.');for(const r of (data.cases||[]).filter(r=>r.kind==='leave'))el('p',leave,(r.days||0)+' дн. · '+r.status)
@@ -103,16 +104,20 @@ async function overview(form,key){
 }
 function statusView(){
  page('МОНИТОРИНГ','Статус сервисов')
- const rows=['Веб-панель','Discord','Серверы'].map(t=>{const r=el('div',main,'','row');el('b',r,t);return el('strong',r,'Проверяем…')})
+ const services=el('section',main,'','services06')
+ services.setAttribute('aria-live','polite')
+ const rows=['Веб-панель','Discord','Серверы'].map(t=>{const r=el('div',services,'','card');el('b',r,t);return el('strong',r,'Проверяем…')})
  const stamp=el('p',main)
  async function tick(){
  try{
  const d=await api('status')
  rows[0].textContent='Работает';rows[1].textContent=d.online===true?'В сети':d.online===false?'Нет соединения':'Нет данных';rows[2].textContent=d.servers??'—'
  }catch{rows.forEach(x=>x.textContent='Нет данных')}
+ for(const row of rows)row.dataset.live=String(['В сети','Работает'].includes(row.textContent))
  stamp.textContent='Последняя проверка · '+new Date().toLocaleTimeString('ru')+' · интервал 30 секунд'
  }
- tick();setInterval(tick,30000)
+ networkButton(main,'Проверить сейчас',tick)
+ tick();setInterval(()=>{if(!document.hidden)tick()},30000)
 }
 async function updates(){
  page('BUNKER  /  НОВОСТИ','Обновления')

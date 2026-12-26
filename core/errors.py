@@ -127,7 +127,7 @@ async def error(b, i, k, exc):
     if isinstance(i, d.Interaction) or hasattr(i, "extras"):
         kw = dict(
             embed=health8.embed(
-                "Действие не завершено",
+                "Сейф сохранён" if k=="vault9" and i.extras.get("vault_saved") else "Действие не завершено",
                 msg,
                 "warn" if isinstance(exc, ValueError) else "error",
             ),

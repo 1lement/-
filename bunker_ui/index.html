@@ -3,34 +3,37 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#151412">
-  <meta name="bunker-build" content="setup04-20261226">
+  <meta name="theme-color" content="#101113">
+  <meta name="bunker-build" content="center08-20261226">
   <meta name="description" content="BUNKER — Discord-бот и веб-панель для управления кланом Rust. Набор, рейды, роли и защита базы.">
   <title>BUNKER — Discord-бот для Rust</title>
   <link rel="icon" href="/ui/brand.svg">
-  <link rel="manifest" href="/ui/bunker.webmanifest?v=setup04-20261226">
+  <link rel="manifest" href="/ui/bunker.webmanifest?v=center08-20261226">
   <link rel="apple-touch-icon" href="/ui/app192.png">
-  <link rel="stylesheet" href="/ui/style.css?v=setup04-20261226">
-  <link rel="stylesheet" href="/ui/deck.css?v=setup04-20261226">
-  <link rel="stylesheet" href="/ui/studio.css?v=setup04-20261226">
-  <link rel="stylesheet" href="/ui/flow.css?v=setup04-20261226">
-  <link rel="stylesheet" href="/ui/immersive.css?v=setup04-20261226">
-  <script defer src="/ui/settings.js?v=setup04-20261226"></script>
-  <script defer src="/ui/demo-flow.js?v=setup04-20261226"></script>
-  <script defer src="/ui/discord-controls.js?v=setup04-20261226"></script>
-  <script defer src="/ui/manual.js?v=setup04-20261226"></script>
-  <script defer src="/ui/dashboard.js?v=setup04-20261226"></script>
-  <script defer src="/ui/account.js?v=setup04-20261226"></script>
-  <script defer src="/ui/member.js?v=setup04-20261226"></script>
-  <script defer src="/ui/hub.js?v=setup04-20261226"></script>
-  <script defer src="/ui/network.js?v=setup04-20261226"></script>
-  <script defer src="/ui/app.js?v=setup04-20261226"></script>
-  <script defer src="/ui/command.js?v=setup04-20261226"></script>
-  <script defer src="/ui/studio.js?v=setup04-20261226"></script>
-  <script defer src="/ui/motion.js?v=setup04-20261226"></script>
-  <script defer src="/ui/immersive.js?v=setup04-20261226"></script>
+  <link rel="stylesheet" href="/ui/style.css?v=center08-20261226">
+  <link rel="stylesheet" href="/ui/deck.css?v=center08-20261226">
+  <link rel="stylesheet" href="/ui/studio.css?v=center08-20261226">
+  <link rel="stylesheet" href="/ui/flow.css?v=center08-20261226">
+  <link rel="stylesheet" href="/ui/immersive.css?v=center08-20261226">
+  <link rel="stylesheet" href="/ui/field.css?v=center08-20261226">
+  <script defer src="/ui/settings.js?v=center08-20261226"></script>
+  <script defer src="/ui/demo-flow.js?v=center08-20261226"></script>
+  <script defer src="/ui/discord-controls.js?v=center08-20261226"></script>
+  <script defer src="/ui/manual.js?v=center08-20261226"></script>
+  <script defer src="/ui/dashboard.js?v=center08-20261226"></script>
+  <script defer src="/ui/account.js?v=center08-20261226"></script>
+  <script defer src="/ui/member.js?v=center08-20261226"></script>
+  <script defer src="/ui/hub.js?v=center08-20261226"></script>
+  <script defer src="/ui/raid.js?v=center08-20261226"></script>
+  <script defer src="/ui/network.js?v=center08-20261226"></script>
+  <script defer src="/ui/app.js?v=center08-20261226"></script>
+  <script defer src="/ui/command.js?v=center08-20261226"></script>
+  <script defer src="/ui/studio.js?v=center08-20261226"></script>
+  <script defer src="/ui/motion.js?v=center08-20261226"></script>
+  <script defer src="/ui/immersive.js?v=center08-20261226"></script>
 </head>
 <body>
+  <a class="skip06" href="#content">Перейти к содержимому</a>
   <header class="site-header">
     <nav class="site-nav" aria-label="Основная навигация">
       <a class="brand" href="/" aria-label="BUNKER, главная"><img width="42" height="42" src="/ui/brand.svg" alt=""> BUNKER</a>
@@ -39,7 +42,7 @@
         <a href="/">Главная</a>
         <a href="/clan-top">Топ кланов</a>
         <a href="/players">Игроки</a>
-        <a href="/rust-tools">Rust</a>
+        <a href="/rust-tools">Инструменты</a>
         <a href="/#plans">Тарифы</a>
         <a href="/updates">Новости</a>
         <a href="/docs">Документация</a>
@@ -50,24 +53,27 @@
     </nav>
   </header>
 
-  <main class="home">
+  <main id="content" class="home" tabindex="-1">
     <section class="citadel-hero" aria-labelledby="home-title">
       <div class="hero-veil"></div>
       <div class="home-shell citadel-copy">
-        <div class="hero-kicker">RUST CLAN BOT / BY 1lement</div>
-        <h1 id="home-title">BUNKER<span class="hero-dot">.</span></h1>
-        <h2>Выживи в игре.<br>Управляй за её пределами.</h2>
-        <p>Единая система для кланов Rust. Набор, операции, состав и безопасность — в Discord и веб-панели BUNKER.</p>
+        <div class="hero-kicker">Discord-бот для Rust</div>
+        <h1 id="home-title">BUNKER</h1>
+        <h2>Управляй кланом в Discord</h2>
+        <p>Принимай заявки, собирай команду на рейд и поднимай тревогу, когда атакуют базу.</p>
         <div class="actions">
-          <a class="button primary" href="https://discord.com/oauth2/authorize?client_id=1583829982092726294">Установить бесплатно <span aria-hidden="true">↗</span></a>
-          <a class="button hero-secondary" href="/demo">Открыть демо <span aria-hidden="true">→</span></a>
+          <a class="button primary" href="https://discord.com/oauth2/authorize?client_id=1583829982092726294"><svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="currentColor"><path d="M20 5a17 17 0 0 0-5-1.6l-.6 1.3a18 18 0 0 0-4.8 0L9 3.4A17 17 0 0 0 4 5C1.5 9 .6 13 1 17.1a20 20 0 0 0 6 3.2l1.2-2-2-1 .5-.4a13 13 0 0 0 10.6 0l.5.4-2 1 1.2 2a20 20 0 0 0 6-3.2C23.4 13 22.5 9 20 5ZM8.5 15C6 15 6 10 8.5 10s2.5 5 0 5Zm7 0C13 15 13 10 15.5 10s2.5 5 0 5Z"/></svg>Установить бесплатно</a>
+          <a class="button hero-secondary" href="/demo"><span aria-hidden="true">▷</span> Открыть демо</a>
         </div>
       </div>
-      <div class="home-shell hero-bottom">
-        <a href="#features" class="feature-jump">Возможности <span aria-hidden="true">↓</span></a>
-        <a href="/clan-top" class="feature-jump">Найти клан <span aria-hidden="true">↗</span></a>
-      </div>
     </section>
+
+    <nav class="shortcuts06 home-shell" aria-label="Быстрый доступ">
+      <a href="/clan-top"><img src="/ui/bnkr_rank.png" alt=""><b>Топ кланов</b><small>Найти команду</small></a>
+      <a href="/players"><img src="/ui/bnkr_recruit_open.png" alt=""><b>Игроки</b><small>Подобрать соклановцев</small></a>
+      <a href="/rust-tools"><img src="/ui/bnkr_raid.png" alt=""><b>Инструменты Rust</b><small>Рассчитать рейд</small></a>
+      <a href="/docs"><img src="/ui/bnkr_map.png" alt=""><b>Документация</b><small>Настроить бота</small></a>
+    </nav>
 
     <section class="immersive-scene home-shell" aria-labelledby="world-heading">
       <div class="scene-copy"><p class="eyebrow">02 / BUNKER WORLD</p><h2 id="world-heading">Твой следующий<br>союзник.</h2><p>Найди клан по требованиям, региону и активности. Изучи состав, статус набора и отправь заявку — без лишних переходов.</p><a class="button primary" href="/clan-top">Открыть каталог →</a></div>

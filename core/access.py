@@ -3,6 +3,7 @@
 from pathlib import Path
 import os, logging, time, asyncio
 from collections import OrderedDict
+import discord as d
 from bunker_roles import TECH, technician, ids as role_ids, union as all_ids, matches, decision, refresh
 
 state = {}
@@ -105,7 +106,7 @@ def module(k):
         return 'voice'
     if k in ("apply", "idea", "anon", "report", "leave", 'support'):
         return "tickets"
-    if k in ("create", "alarm", "formats", "wipe_ready"):
+    if k in ("create", "alarm", "formats", "wipe_ready", "wipe_plan"):
         return "events"
     if k in ("newcup", "cup", "cups"):
         return "cups"
@@ -215,6 +216,8 @@ def authorize(s, i, k, args=()):
         return
     if lvl == 3:
         return
+    if k == "alarm" and raid_member(s, i):
+        return
     if raid_lead(s, i.user) and k in (
         "alarm",
         "formats",
@@ -276,6 +279,13 @@ hot = set(
     "apply report idea anon leave job approve deny interview guestyes adjust rates mark exempt equip create alarm newcup transfer delete ban kick mdconfirm clearok upgrade wipeconfirm stop cancel snapshot backup".split()
 )
 locks = [asyncio.Lock() for _ in range(97)]
+
+
+def raid_member(s, i):
+    return (getattr(i, "type", None) == d.InteractionType.application_command
+            and (i.data or {}).get("name") == "raid"
+            and not getattr(i.user, "bot", False)
+            and matches(s, i.user, ["Основа"]))
 
 
 def gate(k, uid):

@@ -82,18 +82,21 @@ function moduleCards(root,data,d,draw,update,prefs){
  render()
 }
 function wizard04(form,data,draw){
+ form.classList.add('wizard06')
  const w=data.wizard,boxes={},note=t=>el('p',form,t)
  el('h4',form,data.guild+' • '+data.plan)
- note('1. Проверьте права бота и поднимите его роль выше управляемых. Техадминистратор '+(w.tech?'привязан':'не назначен')+'.')
- note('2. Сохраните привязки и полномочия в соответствующих разделах. Для отсутствующих каналов мастер предложит создание.')
- for(const [key,title] of Object.entries({diagnostics:'Диагностика',roles:'Роли',cats:'Категории',channels:'Каналы',matrix:'Полномочия'}))action(form,title,()=>draw(key))
+ note('Поднимите роль бота выше управляемых ролей. Техадминистратор '+(w.tech?'привязан':'не назначен')+'.')
+ note('Привяжите существующие роли и каналы. Перед созданием недостающих каналов проверьте план установки.')
+ const links=el('div',form,'','actions')
+ for(const [key,title] of Object.entries({diagnostics:'Диагностика',roles:'Роли',cats:'Категории',channels:'Каналы',matrix:'Полномочия'}))action(links,title,()=>draw(key))
  if(w.report)note(w.report)
  if(w.pending)note('Операция прервана. Проверьте выбранные параметры и повторите предпросмотр.')
  if(w.wait)note('До следующего изменения состава модулей при открытии страницы оставалось '+w.wait+' с.')
- el('h4',form,'3. Шаблон и модули')
+ el('h4',form,'Шаблон и модули')
  const preset=el('select',form),templates={'Пользовательский':w.pending?.selected||w.selected,'Минимальный':[],'Небольшой клан':['clan','events','social'],'Большой клан':['clan','events','social','tickets','voice','progress','security','moderation','welcome','guests'],'Киберспортивный':['events','progress','social','voice','cups','moderation']}
+ preset.setAttribute('aria-label','Шаблон установки')
  for(const name of Object.keys(templates))el('option',preset,name)
- const grid=el('div',form,'','grid')
+ const grid=el('div',form,'','grid module-grid06')
  for(const [key,title] of Object.entries(w.labels)){
    const row=el('label',grid),box=boxes[key]=el('input',row)
    box.type='checkbox';box.disabled=key==='hq'||!w.available.includes(key)

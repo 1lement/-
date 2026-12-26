@@ -298,7 +298,7 @@ class Store:
         if old == v or (old == 3 and wanted.get(u) == v):
             return False
         wanted[u] = v
-        if v != 2 and sum(x < 2 for p, x in a.items() if p != u) >= e["size"]:
+        if e["type"] != "Антирейд" and v != 2 and sum(x < 2 for p, x in a.items() if p != u) >= e["size"]:
             v = 3
             if u not in queue:
                 queue.append(u)
@@ -341,7 +341,7 @@ class Store:
         e["notify"] = []
         if not e.get("posted") or e["start"] - e["posted"] < 7200:
             e["must"] = False
-        if cancel:
+        if cancel or e["type"] == "Антирейд":
             return
         r = e["rate"]
         need = min(1800, max(1, (min(e["end"], t) - e["start"]) // 2))
@@ -351,11 +351,11 @@ class Store:
             if v == 3:
                 continue
             if (e["seconds"].get(u, 0) >= need or u in e.get("manual", {})) and v < 2:
-                bp = r[3] + r[0 if e["type"] == "Антирейд" else v]
+                bp = r[3] + r[v]
                 p["events"] += 1
                 d = daily(p, t)
                 d["event"] += 1
-                if e["type"] in ("Рейд", "Антирейд"):
+                if e["type"] == "Рейд":
                     p["raids"] += 1
                     d["raid"] += 1
                 self.pay(u, e["type"] + " #" + key, bp, r[6], 30)

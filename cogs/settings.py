@@ -289,9 +289,10 @@ async def setup_wizard(b, i, args, x, confirmed):
     g, s = i.guild, b.s
     b.check((i.user.id == g.owner_id or ac.technician(s,i.user)), 'Мастер установки доступен владельцу и тех. администратору.')
     b.check(s.get('guild', 0) in (0, g.id) and not b.busy and not s.get('rebuild') and not s.get('radio') and not s.get('lock74'), 'Завершите обслуживание или проверьте привязку базы.')
-    if s.get('wizard04'):
+    if s.get('wizard04') or s.get('guild') == g.id:
         import bunker_setup
-        return await b.reply(i,'Мастер установки и модули • '+bunker_setup.url()+'/panel')
+        root = bunker_setup.url()
+        return await b.reply(i, f'Мастер установки BUNKER\nВыберите сервер «{d.utils.escape_markdown(g.name)}» • {root}/servers\nНастройте роли, каналы и модули • {root}/panel')
     mode = args[0] if args else 'home'
     allowed = installer.available(ac.blocked)
     if mode == 'home':

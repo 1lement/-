@@ -11,7 +11,7 @@ import bunker_config as config
 from bunker_roles import admin
 
 PANELS = {
-    'управление': ('Командный центр', ['alarm','review','support.queue','support.stats.7','guides','formats','comms_lock','activity','newcup','cups','evarchive','admin8','exempt','mark','guests','desk','lookup','refresh']),
+    'управление': ('Командный центр', ['alarm','review','support.queue','support.stats.7','guides','formats','comms_lock','activity','newcup','cups','evarchive','admin8','exempt','mark','guests','desk','lookup','refresh','journal.export']),
     'профиль': ('Личное дело', ['me','log','daily','table.bp.0','shop','calc','archive']),
     'контракты': ('Контракты', ['daily','log']),
     'терминал': ('CORE', ['ai']),
@@ -21,6 +21,12 @@ PANELS = {
 }
 MAX_BYTES=256*1024
 MAX_SIDE=350
+# Keep the identifiers used by runtime._board_kind to recover panels after restart.
+REQUIRED = {
+    'управление':['alarm','refresh'], 'профиль':['me','log'],
+    'контракты':['daily','log'], 'терминал':['ai'], 'Музыка':['pause','silence'],
+    'отпуск':['leave','back'], 'очередь':['support.queue','support.archive'],
+}
 
 
 def load_media(value):
@@ -55,6 +61,13 @@ def validate(value, key, previous):
     access.check(motion in ('inherit','gif','text'))
     labels=value.get('labels',{});order=value.get('order',[])
     allowed=PANELS[key][1]
+    hidden=value.get('hidden',[])
+    access.check(isinstance(hidden,list) and len(hidden)<=len(allowed)
+                 and all(isinstance(k,str) and k in allowed and k not in REQUIRED[key] for k in hidden)
+                 and len(set(hidden))==len(hidden),'Нельзя скрыть обязательное или неизвестное действие.')
+    headings=value.get('headings',{})
+    access.check(isinstance(headings,dict) and set(headings)<=({'clan','events','help'} if key=='управление' else set())
+                 and all(isinstance(v,str) and len(v)<=60 for v in headings.values()),'Проверьте названия списков.')
     access.check(isinstance(labels,dict) and set(labels)<=set(allowed) and all(isinstance(v,str) and len(v.strip())<=60 for v in labels.values()),'Недопустимая подпись кнопки.')
     access.check(isinstance(order,list) and len(order)<=len(allowed) and all(isinstance(v,str) and v in allowed for v in order) and len(set(order))==len(order),'Недопустимый порядок кнопок.')
     media=previous.get('media','')
@@ -63,7 +76,8 @@ def validate(value, key, previous):
         try:load_media(value['media'])
         except ValueError as exc:raise web.HTTPBadRequest(text=str(exc)) from None
         media=value['media']
-    return dict(title=title,description=description,color=color,motion=motion,labels={k:v.strip() for k,v in labels.items() if v.strip()},order=order,media=media)
+    return dict(title=title,description=description,color=color,motion=motion,labels={k:v.strip() for k,v in labels.items() if v.strip()},order=order,media=media,
+                hidden=hidden,headings={k:v.strip() for k,v in headings.items() if v.strip()})
 
 
 def effective(s,key,pro):
@@ -76,7 +90,8 @@ def apply_style(card,buttons,style):
     model,head,lines,*rest=card
     card=(model,style.get('title') or head,[*lines,*textwrap.wrap(style.get('description',''),45)],*rest)
     labels=style.get('labels',{});order=style.get('order',[])
-    updated=[(k+'|'+(labels.get(k) or label),k) for k,label in (v.split('|',1) for v in buttons)]
+    updated=[(k+'|'+(labels.get(k) or label),k) for k,label in (v.split('|',1) for v in buttons)
+             if k not in style.get('hidden',())]
     return card,[v for v,k in sorted(updated,key=lambda pair:order.index(pair[1]) if pair[1] in order else len(order))]
 
 
@@ -107,4 +122,12 @@ async def handle(b,g,uid,data):
         else:raise web.HTTPBadRequest()
         history[key]=old
         config.commit(b,g,uid,dict(panel_studio=values,panel_studio_previous=history),'Оформление Discord · '+key)
-    return dict(rev=s.get('rev8',0),panels=PANELS,settings={k:{**{a:v for a,v in p.items() if a!='media'},'has_media':bool(p.get('media'))} for k,p in values.items() if k in PANELS},undo=list(history))
+    defaults={key:dict(item.split('|',1) for item in b.PANEL_ACTIONS[key]) for key in PANELS}
+    channels={}
+    for key in PANELS:
+        channel=b.chan(g,key)
+        channels[key]=dict(name=channel.name if channel else '',enabled=b.panel_enabled(key))
+    return dict(rev=s.get('rev8',0),panels=PANELS,required=REQUIRED,defaults=defaults,channels=channels,
+                groups={k:[label,sorted(items)] for k,(label,items) in b.HQ_GROUPS.items()},
+                unavailable=[k for k in PANELS['управление'][1] if not b.hq_available(k)],
+                settings={k:{**{a:v for a,v in p.items() if a!='media'},'has_media':bool(p.get('media'))} for k,p in values.items() if k in PANELS},undo=list(history))

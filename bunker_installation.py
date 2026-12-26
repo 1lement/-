@@ -2,7 +2,7 @@
 
 # Discord permission bits. Deliberately excludes Administrator (bit 3).
 # Includes the standard moderation and voice tools, not unrelated account scopes.
-INVITE_BITS = (0,1,2,4,5,7,8,10,11,13,14,15,16,17,18,20,21,22,23,24,27,28,29,33,34,35,36,38,40)
+INVITE_BITS = (0,1,2,4,5,7,8,10,11,13,14,15,16,17,18,20,21,22,23,24,27,28,29,33,34,35,36,38,40,51)
 INVITE_PERMISSIONS = sum(1 << bit for bit in INVITE_BITS)
 CREATE_PERMISSIONS = ('manage_roles','manage_channels','view_channel','send_messages',
     'read_message_history','attach_files','connect','speak','send_messages_in_threads',
@@ -117,7 +117,7 @@ def panel_active(s, key):
 
 COMMAND_GROUPS = {
     'clan': 'apply review reviewitem refuse refuseok accept interview job',
-    'events': 'evarchive stats9 create formats alarm vote list attendance weekly mineweek mark exempt squad ready9 position9 limits9 wipe_ready',
+    'events': 'evarchive stats9 create formats alarm vote list attendance weekly mineweek mark exempt squad ready9 position9 limits9 wipe_ready wipe_plan',
     'tickets': 'support anon report idea',
     'progress': 'activity me profile log daily top table place shop preview equip leave',
     'voice': 'guestvoice transfer invite',

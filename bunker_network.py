@@ -9,7 +9,7 @@ import bunker_access as access
 
 REGIONS = ('EU', 'RU/CIS', 'NA', 'SA', 'ASIA', 'OCE', 'OTHER')
 PLAYSTYLES = ('Vanilla', 'x2', 'x3', 'x5+', 'Modded', 'Other')
-ROLES = ('Комбат', 'Билдер', 'Электрик', 'Пилот', 'Фермер')
+ROLES = ('Комбат', 'Билдер', 'Электрик', 'Пилот', 'Фермер', 'Универсал')
 
 
 def db():
@@ -91,7 +91,13 @@ def readiness_for(guild,bot,uid,data):
     gid=str(guild.id)
     if bot.s.get('guild') not in (guild.id,str(guild.id)) or not bot.s.get('ready'):
         raise web.HTTPBadRequest(text='Сначала завершите /setup.')
-    if not bot.access8.level(bot.s,member) or not bot.access8.enabled(bot.s,'events'):
+    import bunker_center as center
+    if not bot.access8.level(bot.s,member):
+        raise web.HTTPForbidden()
+    if data.get('op') in ('card','steam08'):
+        return center.card(bot,guild,uid,data,db())
+    from bunker_installation import active
+    if not active(bot.s,'events') or not bot.access8.enabled(bot.s,'events'):
         raise web.HTTPForbidden(text='WIPE CENTER доступен участникам клана с включённым модулем сборов.')
     wipe=int(bot.s.get('plus',{}).get('wipe',0) or 0)
     servers=[i for i in str(bot.s.get('plus',{}).get('servers','')).split() if re.fullmatch(r'[0-9]{1,20}',i)][:4]
@@ -100,6 +106,7 @@ def readiness_for(guild,bot,uid,data):
     if op=='respond':
         access.check(wipe>time.time() and data.get('wipe')==wipe,'Дата вайпа изменилась или уже прошла.')
         status=data.get('status'); role=data.get('role')
+        if role=='Комбатер':role='Комбат'
         access.check(status in ('yes','maybe','no') and role in ROLES,'Выберите готовность и роль.')
         c.execute('INSERT OR REPLACE INTO wipe_ready VALUES(?,?,?,?,?,?)',(gid,wipe,str(uid),status,role,int(time.time())))
     elif op=='vote':
@@ -107,6 +114,11 @@ def readiness_for(guild,bot,uid,data):
         server=data.get('server')
         access.check(server in servers,'Выберите один из серверов клана.')
         c.execute('INSERT OR REPLACE INTO wipe_server_votes VALUES(?,?,?,?)',(gid,wipe,str(uid),server))
+    elif op in ('plan','copy','finish'):
+        rows=[r for r in c.execute('SELECT uid,status FROM wipe_ready WHERE gid=? AND wipe=?',(gid,wipe))
+              if (m:=guild.get_member(int(r['uid']))) and not m.bot and bot.access8.level(bot.s,m)]
+        center.change(bot,guild,uid,data,wipe,rows)
+        return readiness_for(guild,bot,uid,{})
     elif op!='read':
         raise web.HTTPBadRequest()
     def eligible(value):
@@ -119,6 +131,8 @@ def readiness_for(guild,bot,uid,data):
     result['servers']=[dict(id=k,name=bot.s.get('monitor',{}).get(k,{}).get('name','BattleMetrics '+k),votes=sum(r['server']==k for r in votes)) for k in servers]
     result['my_vote']=next((r['server'] for r in votes if r['uid']==str(uid)),None)
     from bunker_roles import admin
+    result.update(guildRev=bot.s.get('rev8',0),plan=bot.s.get('plan08',{}),revision=bot.s.get('revision08',0),
+                  history=center.history(bot.s),professions=ROLES)
     if admin(bot,guild,uid):
         result['roster']=[dict(name=guild.get_member(int(r['uid'])).display_name,status=r['status'],role=r['role']) for r in rows]
     return result
@@ -126,8 +140,8 @@ def readiness_for(guild,bot,uid,data):
 
 def clean():
     c=expire_ads()
-    c.execute('DELETE FROM wipe_ready WHERE wipe<?',(int(time.time())-90*86400,))
-    c.execute('DELETE FROM wipe_server_votes WHERE wipe<?',(int(time.time())-90*86400,))
+    c.execute('DELETE FROM wipe_ready WHERE wipe<?',(int(time.time())-365*86400,))
+    c.execute('DELETE FROM wipe_server_votes WHERE wipe<?',(int(time.time())-365*86400,))
 
 
 def moderate(data):

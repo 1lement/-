@@ -8,6 +8,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from cryptography.fernet import Fernet
 import bunker_setup as wizard
+import bunker_releases as releases
 import bunker_web as panel
 from core.host import Gateway
 from tests.test_hub4 import guild
@@ -89,6 +90,37 @@ async def run():
             await call(op="apply",token=first["token"])
             assert len(objects)==3 and not s.get("pending04") and not s.get("intro04")
             msgs[1].delete.assert_awaited_once()
+            s["release_cursor"]=7
+            async def click(key, uid=g.owner_id):
+                i=N(guild=g,user=N(id=uid),channel_id=102,response=N(defer=AsyncMock()),followup=N(send=AsyncMock()))
+                await releases.interact(b,i,key)
+                result=i.followup.send.call_args
+                assert result.kwargs["ephemeral"]
+                assert "view" not in result.kwargs or isinstance(result.kwargs["view"],d.ui.View)
+                return result.args[0],result.kwargs.get("view")
+            with patch.object(releases,"history",return_value=[dict(seq=7,date="test")]):
+                start="b7:release:7:preview"
+                assert "старое" in (await click("b7:release:6:preview"))[0]
+                assert "Только" in (await click(start,uid=999))[0]
+                _,view=await click(start)
+                confirm=view.children[0].custom_id
+                rev=s["rev8"]
+                g.owner_id=333
+                assert "Только" in (await click(confirm))[0]
+                g.owner_id=2
+                s["disabled8"]["updates"]=True
+                assert "отключены" in (await click(confirm))[0]
+                s["disabled8"].pop("updates")
+                token,_,gid,plan=b.release_plans[g.owner_id]
+                b.release_plans[g.owner_id]=(token,0,gid,plan)
+                assert "предпросмотр" in (await click(confirm))[0]
+                _,view=await click(start)
+                confirm=view.children[0].custom_id
+                assert "предпросмотр" in (await click(confirm+"x"))[0]
+                assert s["rev8"]==rev
+                assert "завершено" in (await click(confirm))[0]
+                assert "уже обновлены" in (await click(confirm))[0]
+                assert s["rev8"]==rev+1 and len(objects)==3
             await call(400,op="apply",token=first["token"])
             await call(400,op="apply",token=(await call())["token"])
             s["cool04"]=0

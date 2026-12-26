@@ -48,6 +48,10 @@
     }
   },
   "commands": {
+    "wipe_plan": {
+      "module": "events",
+      "access": "MEMBER"
+    },
     "wipe_ready": {
       "module": "events",
       "access": "MEMBER"

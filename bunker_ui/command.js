@@ -58,10 +58,28 @@ function command(root,data,draw,prefs){
  let period=7,index=1,last
  const hero=el('div',root,'','sunset')
  el('small',hero,'BUNKER    /    ШТАБ КЛАНА')
- el('h2',hero,data.guild)
+ const clanTitle=el('h2',hero,data.guild)
+ const icon08=el('img',hero);icon08.hidden=true;icon08.alt='';icon08.width=52;icon08.height=52
+ icon08.onerror=()=>icon08.hidden=true
  const live=el('div',hero,'Получаем данные…')
  const tools=el('div',root,'','tools')
  for(const [k,t] of [['modules','Настроить модули'],['setup','Быстрый старт'],['schedule','＋ Сбор'],['builder','Объявление'],['diagnostics','Диагностика']])action(tools,t,()=>draw(k))
+ action(tools,'Вайпы и план',()=>draw('rust'))
+ const summary08=el('section',root,'','card');summary08.hidden=true
+ function update08(c){
+  if(!c)return
+  summary08.hidden=false;summary08.replaceChildren()
+  clanTitle.textContent=c.name||data.guild
+  icon08.hidden=!/^https:\/\/cdn\.discordapp\.com\//i.test(c.logo)
+  if(!icon08.hidden&&icon08.src!==c.logo)icon08.src=c.logo
+  const status=v=>v==null?'нет данных':v?'на связи':'недоступно'
+  el('h3',summary08,'Состояние клана')
+  el('p',summary08,'Онлайн · '+(c.online??'нет данных')+'  /  Голосовых каналов · '+c.rooms+'  /  Открытых сборов · '+c.active+'  /  Из них антирейдов · '+c.alarms)
+  el('p',summary08,'Турнир · '+(c.cup||'нет данных')+'  /  Вайп · '+(c.wipe?new Date(c.wipe*1000).toLocaleString('ru')+'  /  Готовы · '+(c.ready??'нет данных'):'не назначен'))
+  el('p',summary08,'Бот · '+status(c.bot)+'  /  База доступа · '+status(c.db)+'  /  Привязок · '+c.bindings)
+  el('p',summary08,c.missing.length?'Проверьте привязки · '+c.missing.join(', '):c.bindings?'Потерянных привязок не найдено':'Каналы и роли не привязаны')
+  el('small',summary08,'Разделы по настройкам · '+(c.modules.join(' / ')||'нет включённых разделов'))
+ }
  const custom=el('details',root,'','widgets')
  el('summary',custom,'Настроить виджеты')
  const zone=el('div',root,'','zone')
@@ -175,6 +193,7 @@ function command(root,data,draw,prefs){
  if(!document.hidden)try{
  const d=await api('overview',{})
  if(!root.isConnected)return
+ update08(d.center)
  last=d;live.textContent='Обновлено в '+new Date().toLocaleTimeString('ru')+'    ·    Steam '+(data.steam?'подключён':'не подключён')+(d.trial!=null?'   ·   На испытании '+d.trial:'')
  if(!zone.contains(document.activeElement)||!zone.children.length)paint()
  else {const focus=[...zone.querySelectorAll('button')].indexOf(document.activeElement);paint();zone.querySelectorAll('button')[focus]?.focus({preventScroll:true})}

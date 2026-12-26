@@ -95,6 +95,7 @@ async function hub(root,tab,d){
  if(!row.open||row.children.length>1)return
  try{
  const m=await api('hub',{op:'person',key})
+ if(route!=='/demo'){const box=el('div',row);card08(box,activeGuild,key).catch(()=>el('small',box,'Карточка клана недоступна'))}
  action(row,'Скопировать ID',()=>navigator.clipboard.writeText(String(key)).then(()=>toast('ID скопирован')).catch(()=>toast('ID · '+key)))
  const avatar=el('img',row);avatar.width=56;avatar.alt='';avatar.src=m.avatar
  el('p',row,'На сервере с '+date(m.joined)+'\nРоли · '+m.roles.join(', ')+'\nSteam · '+(m.steam||'—')+'\nАктивные дела · '+(m.cases.join(', ')||'—'))
@@ -171,7 +172,7 @@ async function hub(root,tab,d){
  for(const u of e.people)el('p',row,[u.name,u.team,u.vote,u.reason,u.response!=null?'Ответ через '+Math.max(0,u.response)+' с':'',u.late!=null?'Вход через '+u.late+' с':'',Math.floor(u.seconds/60)+' мин',u.credited?'Зачёт':''].filter(Boolean).join(' · '))
  }
  }else if(tab==='rust'){
- if(location.pathname!=='/demo'){const wipePanel=el('section',root,'','card');wipeCenter(wipePanel,activeGuild).catch(e=>el('p',wipePanel,e.message==='403'?'WIPE CENTER недоступен: проверьте модуль сборов.':'Не удалось загрузить готовность к вайпу.'))}
+ if(location.pathname!=='/demo'){const wipePanel=el('section',root,'','card');wipeCenter(wipePanel,activeGuild,next=>{v.wipe=next.wipe;d.rev=next.guildRev}).catch(e=>el('p',wipePanel,e.message==='403'?'WIPE CENTER недоступен: проверьте модуль сборов.':'Не удалось загрузить готовность к вайпу.'))}
  for(const m of Object.values(d.monitor)){
  title(m.name)
  str(m.status==='unknown'?'Данные недоступны':m.status+' · '+m.players+'/'+m.max+' · Очередь '+m.queue+' · '+m.map)
@@ -183,7 +184,7 @@ async function hub(root,tab,d){
  str('Проверено · '+date(m.time))
  }
  str('Обновление раз в 5 минут. Уведомления о смене статуса, вайпе и свободных местах приходят в «сборы». Команда /rust показывает сводку.')
- config({servers:['ID серверов BattleMetrics · до 4 через пробел'],wipe:['Следующий вайп · местное время','datetime-local']})
+ config({servers:['ID серверов BattleMetrics · до 4 через пробел']})
  }else if(tab==='safe'){
  str('Коды доступны только в Discord. Ограничение дополняет общие роли сейфа. Пустой список закрывает объект для всех, кроме руководства.')
  if(!d.objects.length)str('Добавьте объект через /codes.')

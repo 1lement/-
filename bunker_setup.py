@@ -233,21 +233,23 @@ async def apply(b,g,plan):
         await finish(b,g)
 
 
-async def handle(b,g,uid,data):
+async def handle(b,g,uid,data,*,release=False):
     s=b.s
     if not roles.admin(b,g,uid) or s.get("guild") not in (0,g.id) or not licenses.allowed(g.id):
         raise web.HTTPForbidden()
     if b.busy or b.lock.locked() or b.bunker.setup_lock.locked() or g.unavailable or s.get("rebuild") or s.get("quarantine"):
         raise web.HTTPConflict(text="Дождитесь окончания обслуживания")
     async with b.bunker.setup_lock:
+        plans = b.__dict__.setdefault("release_plans" if release else "plans04", {})
         if data.get("op")=="preview":
             require(data.get("rev")==s.get("rev8",0),"Обновите страницу")
             plan=preview(b,g,data.get("kind"),data.get("target"),data.get("selected"))
             token=secrets.token_urlsafe(24)
-            b.__dict__.setdefault("plans04",{})[uid]=(token,time.monotonic()+300,g.id,plan)
+            plans[uid]=(token,time.monotonic()+300,g.id,plan)
             return dict(lines=plan["lines"],token=token)
-        entry=getattr(b,"plans04",{}).pop(uid,None)
+        entry=plans.get(uid)
         require(data.get("op")=="apply" and entry and entry[0]==data.get("token") and entry[1]>time.monotonic() and entry[2]==g.id,"Повторите предпросмотр")
+        plans.pop(uid)
         plan=entry[3]
         require(preview(b,g,plan["kind"],plan["target"],plan["selected"])==plan,"Изменения на сервере. Повторите предпросмотр")
         if plan["kind"]=="install":

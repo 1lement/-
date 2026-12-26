@@ -929,7 +929,8 @@ class Journal:
         ]
 
     async def export_text(self, i):
-        deny(not has(self.s, i.user, staff), "Только для штаба")
+        deny(i.guild.id != self.s.get("guild") or not permissions73.privileged(self.s, i.user),
+             "Доступно руководителю или техническому администратору своего сервера")
         rows = self.sql.execute(
             "SELECT ts,actor,action,result FROM ops8 WHERE gid=? ORDER BY id DESC LIMIT 200",
             (i.guild.id,),

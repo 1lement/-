@@ -124,8 +124,8 @@ def pref(k):
     row=db().execute("SELECT value FROM prefs WHERE key=?",(k,)).fetchone()
     return row[0] if row else ""
 
-HOME_DEFAULTS={"headline":"Выживи в игре.\nУправляй за её пределами.",
-    "intro":"Единая система для кланов Rust. Набор, операции, состав и безопасность — в Discord и веб-панели BUNKER.",
+HOME_DEFAULTS={"headline":"Управляй кланом в Discord",
+    "intro":"Принимай заявки, собирай команду на рейд и поднимай тревогу, когда атакуют базу.",
     "world":"Найди клан по требованиям, региону и активности. Изучи состав, статус набора и отправь заявку — без лишних переходов.",
     "connect":"Установи BASIC бесплатно и запусти /setup в Discord."}
 

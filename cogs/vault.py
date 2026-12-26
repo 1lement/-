@@ -115,24 +115,31 @@ async def route(b, i, args, x, confirmed):
         raise ValueError("Управление сейфом доступно Лидеру и владельцу сервера. Для просмотра нажмите «Получить коды».")
     if not allowed(s,u):
         raise ValueError("Ваша роль не включена в доступ к сейфу. Обратитесь к Лидеру клана.")
-    rows = load(s,g.id)
-    previous = legacy(s,g.id)
     rev = str(s.get("safe_rev",0))
     if len(args)>1 and args[1]!=rev:
         raise ValueError("Настройки изменились. Откройте /codes заново.")
     ident = args[2] if len(args)>2 else "-"
     if op in ("add","edit") and x is None:
+        rows = load(s,g.id)
         b.check(op=="add" or ident in rows,"Запись удалена. Откройте /codes.")
         return await i.response.send_modal(modal(op,rev,ident,rows.get(ident)))
     await window.defer(i)
+    access.authorize(s,i,"vault9",args)
     b.check(not b.busy and str(s.get("safe_rev",0)) == rev and s.get("guild")==g.id,
             "Сейф изменился. Откройте его заново.")
     b.check(allowed(s,u) and (op=="get" or access.privileged(s,u)),
             "Права изменились. Проверьте роль у Лидера.")
+    rows = load(s,g.id)
+    previous = legacy(s,g.id)
 
     async def show(text, view=None):
-        return await window.follow(i, text, view=view, ephemeral=True,
-                                   allowed_mentions=d.AllowedMentions.none())
+        try:
+            return await window.follow(i, text, view=view, ephemeral=True,
+                                       allowed_mentions=d.AllowedMentions.none())
+        except (d.HTTPException, TimeoutError, OSError):
+            if i.extras.get("vault_saved"):
+                raise ValueError("Изменения уже сохранены. Discord не подтвердил показ меню. Откройте /codes заново, не повторяйте действие.") from None
+            raise
 
     def buttons(*items):
         return b.buttons(*(f"vault9.{key}.{rev}|{label}" for key,label in items))
@@ -169,7 +176,9 @@ async def route(b, i, args, x, confirmed):
 
     notice=""
     if op=="pick":
-        ident=i.data["values"][0]
+        selected=i.data.get("values",[])
+        b.check(len(selected)==1,"Выберите один объект в /codes.")
+        ident=selected[0]
         b.check(ident in rows,"Запись удалена. Откройте /codes.")
         v=buttons(("menu","Назад"))
         for key,label in [("edit","Изменить"),("generate","Сгенерировать"),("delete","Удалить")]:
@@ -250,6 +259,7 @@ async def route(b, i, args, x, confirmed):
                 notice="Код сохранён. Нажмите «Получить коды», чтобы увидеть его."
             change["safe_box"]=seal(g.id,rows)
         commit(b,**change)
+        i.extras["vault_saved"]=True
         rev=str(change["safe_rev"])
         health.log(b,g,u.id,"Сейф",{"add":"Добавление","edit":"Изменение","delete":"Удаление",
             "reset":"Сброс","generate":"Генерация","import":"Перенос"}.get(op,"Изменение доступа"))

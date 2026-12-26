@@ -147,7 +147,8 @@ def overview(b,g):
         log=list(b.journal.sql.execute("SELECT ts,action FROM ops8 WHERE gid=? ORDER BY id DESC LIMIT 5",(g.id,)))
     except (AttributeError,sqlite3.Error):
         log=[]
-    return dict(upcoming=upcoming,log=[list(r) for r in log],
+    from bunker_center import dashboard
+    return dict(center=dashboard(b,g,members),upcoming=upcoming,log=[list(r) for r in log],
         trial=sum(b.access8.trial(s,m) for m in members) if hasattr(getattr(b,"access8",None),"trial") else None,applications=sum(z.get("type")=="apply" and not z.get("closed") for z in s.get("cases",{}).values()),
         tickets=sum(z.get("state",7)<5 for z in s.get("support_cases",{}).values()),
         voice=sum(bool(m.voice and m.voice.channel) for m in members),

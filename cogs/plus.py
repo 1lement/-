@@ -35,6 +35,7 @@ def review(s,z):
     return f"\nПрошлых заявок · {prior}   За · {votes.count(1)}   Против · {votes.count(-1)}"
 
 def register(b):
+    from bunker_network import ROLES
     @b.tree.command(name="opinion",description="Голос штаба по заявке • за или против")
     async def opinion(i:d.Interaction, номер:str, за:bool):
         s=b.s
@@ -69,7 +70,51 @@ def register(b):
         info=progress(p)
         await i.response.send_message(f"Сезон {b.s['season']} · Ступень {info['tier']}/10\nГолос за неделю · {info['minutes']}/180 мин\n"+(" · ".join(info["badges"]) or "Выполните первый контракт."),ephemeral=True)
 
+    @b.tree.command(name="wipe_plan",description="Вайп • просмотр, план, копирование и завершение")
+    @d.app_commands.choices(действие=[d.app_commands.Choice(name=x.capitalize(),value=x)
+                                     for x in ('показать','план','копировать','архив','завершить')])
+    @d.app_commands.describe(дата="ДД.ММ.ГГГГ ЧЧ:ММ по Москве",подтверждение="Для завершения введите номер из /wipe_plan показать")
+    async def wipe_plan(i:d.Interaction, действие:str='показать', дата:str='', сервер:str=None,
+                        описание:str=None, состав:str=None, обязанности:str=None, развитие:str=None,
+                        фарм:str=None, приоритет:str=None, задачи:str=None, прогресс:int=None,
+                        подтверждение:str=''):
+        import bunker_network
+        from aiohttp import web
+        if not i.guild or i.guild_id!=b.s.get('guild'):
+            return await i.response.send_message('Сервер недоступен.',ephemeral=True)
+        op={'показать':'read','план':'plan','копировать':'copy','завершить':'finish','архив':'read'}.get(действие)
+        if not op:
+            return await i.response.send_message('Действия • показать, план, копировать, архив, завершить. Дата ДД.ММ.ГГГГ ЧЧ:ММ по Москве.',ephemeral=True)
+        data=dict(op=op,wipe=config(b.s)['wipe'],revision=b.s.get('revision08',0))
+        if op=='finish':
+            data['confirm']=подтверждение==str(data['wipe'])
+        if дата:
+            try:data['date']=int(datetime.strptime(дата,'%d.%m.%Y %H:%M').replace(tzinfo=MSK).timestamp())
+            except ValueError:return await i.response.send_message('Дата ДД.ММ.ГГГГ ЧЧ:ММ по Москве.',ephemeral=True)
+        labels={'server':'Сервер','description':'Описание','lineup':'Состав','duties':'Обязанности','plan':'Развитие','farm':'Фарм','priority':'Приоритет','tasks':'Задачи','progress':'Прогресс, %'}
+        for key,v in zip(labels,(сервер,описание,состав,обязанности,развитие,фарм,приоритет,задачи,прогресс)):
+            if v is not None:data[key]=v
+        try:
+            info=bunker_network.readiness_for(i.guild,b,i.user.id,data)
+        except web.HTTPException as e:
+            return await i.response.send_message(e.text if e.status==400 else 'Недостаточно прав или модуль отключён.',ephemeral=True)
+        w=info['wipe']
+        lines=['WIPE CENTER • '+('Сохранено' if op!='read' else 'Обзор')]
+        if действие=='архив':
+            lines+= [f"<t:{h['wipe']}:d> • {h['plan'].get('server','—')} • готовы {h['counts']['yes']} • {h['plan'].get('progress',0)}%" for h in info['history'][:12]] or ['Архив пуст.']
+        elif w:
+            lines+=[f'<t:{w}:F> • /wipe_ready']+[f'{label} • {info["plan"][key]}' for key,label in labels.items() if key in info['plan']]
+            if 'roster' in info:lines.insert(1,f'Для завершения укажите действие завершить и подтверждение {w}.')
+        else:lines.append('Нет активного вайпа. Действие план или копировать, дата ДД.ММ.ГГГГ ЧЧ:ММ по Москве.')
+        text='\n'.join(lines)
+        await i.response.send_message(text[:1900],ephemeral=True,allowed_mentions=d.AllowedMentions.none())
+        for start in range(1900,len(text),1900):
+            await i.followup.send(text[start:start+1900],ephemeral=True,allowed_mentions=d.AllowedMentions.none())
+
     @b.tree.command(name="wipe_ready",description="Готовность к ближайшему вайпу • yes, maybe, no")
+    @d.app_commands.choices(статус=[d.app_commands.Choice(name=t,value=k) for k,t in
+                                    [('read','Показать'),('yes','Готов'),('maybe','Под вопросом'),('no','Не смогу')]],
+                            роль=[d.app_commands.Choice(name=r,value=r) for r in ROLES])
     async def wipe_ready(i:d.Interaction, статус:str='read', роль:str='Универсал'):
         import bunker_network
         from aiohttp import web
@@ -186,6 +231,10 @@ async def pulse(b,g):
     s=b.s
     if b.busy or not s.get("ready") or s.get("rebuild") or b.bunker.maintenance(s):
         return
+    if s.get('history08') and s['history08'][-1]['finished']<time.time()-365*86400:
+        from bunker_center import history
+        s['history08']=history(s)
+        b.db.save()
     p=config(s)
     t=int(time.time())
     if b.chan(g,"сборы"):

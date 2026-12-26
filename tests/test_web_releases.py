@@ -33,9 +33,9 @@ async def guild(gid,first,third):
     async def history(limit):
         for m in messages:
             yield m
-    async def send(embed,allowed_mentions):
+    async def send(embed,allowed_mentions,view=None):
         assert not allowed_mentions.everyone
-        messages.append(N(author=N(id=3),embeds=[embed]))
+        messages.append(N(author=N(id=3),embeds=[embed],view=view))
     c=N(id=4,type=d.ChannelType.text,category_id=2,history=history,send=send,
         permissions_for=lambda _:d.Permissions.all())
     async def create(name,**kw):
@@ -53,6 +53,14 @@ async def guild(gid,first,third):
     s["installation_sections"]=["updates"]
     s["channels"][r.KEY]=c.id
     cat.text_channels.append(c)
+    s["disabled8"]={"updates":True}
+    await r.deliver(b,g,first)
+    assert not messages
+    s["disabled8"].clear()
+    s["installation_sections"]=[]
+    await r.deliver(b,g,first)
+    assert not messages
+    s["installation_sections"]=["updates"]
     await r.deliver(b,g,first)
     await r.deliver(b,g,first)
     await r.deliver(b,g,first)
@@ -67,6 +75,24 @@ async def guild(gid,first,third):
     await r.deliver(b,g,third)
     await r.deliver(b,g,third)
     assert len(messages)==3 and s['release_cursor']==3
+    assert messages[1].view is None
+    assert messages[2].view.children[0].custom_id == "b7:release:3:preview"
+    latest=[dict(third[0],seq=9),*third]
+    c.permissions_for=lambda _:d.Permissions.none()
+    await r.deliver(b,g,latest)
+    assert len(messages)==3 and s["release_cursor"]==3
+    c.permissions_for=lambda _:d.Permissions.all()
+    def failed_save():
+        raise OSError("test storage outage")
+    b.db.save=failed_save
+    try:
+        await r.deliver(b,g,latest)
+    except OSError:
+        pass
+    assert len(messages)==4 and s["release_cursor"]==3
+    b.db.save=lambda:None
+    await r.deliver(b,g,latest)
+    assert len(messages)==4 and s["release_cursor"]==9
 
 
 async def run():

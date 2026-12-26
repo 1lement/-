@@ -40,6 +40,74 @@ restarting = False
 B = sys.modules[__name__]
 
 
+PANEL_ACTIONS = {
+    "управление": [
+            "alarm|Антирейд дома",
+            "review|Очередь заявок",
+            "support.queue|Обращения",
+            "support.stats.7|Поддержка • статистика",
+            "guides|Памятка",
+            "formats|Создать сбор",
+            "comms_lock|Радиодисциплина",
+            "activity|Активность",
+            "newcup|Создать турнир",
+            "cups|Архив турниров",
+            "evarchive|Архив сборов",
+            "admin8|Панель Лидера",
+            "exempt|Освободить",
+            "mark|Подтвердить явку",
+            "guests|Гости",
+            "desk|Участники и модерация",
+            "lookup|Найти по ID",
+            "refresh|Обновить панели",
+            "journal.export|Журнал действий • TXT",
+        ],
+    "терминал": ["ai|Открыть мой чат"],
+    "профиль": [
+            "me|Мой профиль",
+            "log|История",
+            "daily|Контракты",
+            "table.bp.0|Рейтинг",
+            "shop|Оформление",
+            "calc|Калькулятор рейда",
+            "archive|Архив",
+        ],
+    "контракты": ["daily|Мой прогресс", "log|Награды"],
+    "очередь": [
+            "support.queue|Открытые",
+            "support.archive|Архив",
+            "support.stats.7|Статистика",
+        ],
+    "Музыка": ["pause|Пауза / Продолжить", "silence|Остановить"],
+    "отпуск": ["leave|Запросить отпуск", "back|Я вернулся"],
+}
+
+
+HQ_GROUPS = {
+    "clan": ("Управление кланом", {"review", "admin8", "desk", "lookup", "guests", "exempt"}),
+    "events": ("Активность и дисциплина", {"activity", "comms_lock", "mark", "formats", "evarchive", "newcup", "cups"}),
+    "help": ("Поддержка и управление", {"support.queue", "support.stats.7", "guides", "refresh", "journal.export"}),
+}
+
+
+def hq_available(item):
+    command = item.split("|", 1)[0].split(".", 1)[0]
+    section = policy04.COMMAND_SECTION.get(command)
+    return (not section or running04(section)) and community.enabled(B, command)
+
+
+def hq_view(items, headings=None):
+    pairs = [item.split("|", 1) for item in items]
+    view = buttons(*(item for item in items if item.startswith("alarm|")))
+    for row, (group, (title, keys)) in enumerate(HQ_GROUPS.items(), 1):
+        opts = [d.SelectOption(label=label[:100], value=key)
+                for key, label in pairs if key in keys]
+        if opts:
+            view.add_item(d.ui.Select(custom_id="b7:hq05."+group, row=row,
+                                      placeholder=(headings or {}).get(group, title), options=opts))
+    return view
+
+
 def buttons(*pairs):
     v = d.ui.View(timeout=None)
     for item in pairs:
@@ -211,26 +279,7 @@ def panels(g):
                 f"Активных обращений  {sum(not x['closed'] for x in s['cases'].values()) + sum(z['state'] < 5 for z in support.tickets(B).values())}",
             ],
         ),
-        [
-            "alarm|Антирейд дома",
-            "review|Очередь заявок",
-            "support.queue|Обращения",
-            "support.stats.7|Поддержка • статистика",
-            "guides|Памятка",
-            "formats|Создать сбор",
-            "comms_lock|Радиодисциплина",
-            "activity|Активность",
-            "newcup|Создать турнир",
-            "cups|Архив турниров",
-            "evarchive|Архив сборов",
-            "admin8|Панель Лидера",
-            "exempt|Освободить",
-            "mark|Подтвердить явку",
-            "guests|Гости",
-            "desk|Участники и модерация",
-            "lookup|Найти по ID",
-            "refresh|Обновить панели",
-        ],
+        PANEL_ACTIONS["управление"],
     )
     yield (
         "терминал",
@@ -243,7 +292,7 @@ def panels(g):
                 "Закрытие через час после предупреждения",
             ],
         ),
-        ["ai|Открыть мой чат"],
+        PANEL_ACTIONS["терминал"],
     )
     yield "рейтинг", board(g), boardbuttons()
     yield (
@@ -253,15 +302,7 @@ def panels(g):
             "ЛИЧНОЕ ДЕЛО",
             ["Очки вайпа и постоянный уровень", "Активность  /  Участие  /  Скрап"],
         ),
-        [
-            "me|Мой профиль",
-            "log|История",
-            "daily|Контракты",
-            "table.bp.0|Рейтинг",
-            "shop|Оформление",
-            "calc|Калькулятор рейда",
-            "archive|Архив",
-        ],
+        PANEL_ACTIONS["профиль"],
     )
     yield (
         "контракты",
@@ -272,7 +313,7 @@ def panels(g):
             + [f"{j[2]}   +{j[3]} BP  ·  {j[4]} скр." for j in db.jobs(time.time())]
             + ["Все три   +50 скрапа", "Автоматическое начисление"],
         ),
-        ["daily|Мой прогресс", "log|Награды"],
+        PANEL_ACTIONS["контракты"],
     )
     clan=clan_settings(s,g)
     opened=clan['recruiting']
@@ -324,11 +365,7 @@ def panels(g):
     yield (
         "очередь",
         (4, "СЛУЖБА ПОДДЕРЖКИ", ["Закрытая очередь", "Выберите раздел ниже"]),
-        [
-            "support.queue|Открытые",
-            "support.archive|Архив",
-            "support.stats.7|Статистика",
-        ],
+        PANEL_ACTIONS["очередь"],
     )
     yield (
         "Музыка",
@@ -340,7 +377,7 @@ def panels(g):
                 "YouTube  /  SoundCloud  /  VK  /  Яндекс",
             ],
         ),
-        ["pause|Пауза / Продолжить", "silence|Остановить"],
+        PANEL_ACTIONS["Музыка"],
     )
     yield (
         "отпуск",
@@ -352,7 +389,7 @@ def panels(g):
                 "На время отпуска BP за голос на паузе",
             ],
         ),
-        ["leave|Запросить отпуск", "back|Я вернулся"],
+        PANEL_ACTIONS["отпуск"],
     )
 
 
@@ -372,7 +409,6 @@ def eventcard(key, e):
             f"vote.{key}.2|Не могу",
             f"stop.{key}|Снять тревогу",
             f"extend.{key}|Продлить на 15 мин",
-            f"recall.{key}|Повторный вызов",
         ]
     a = list(e["votes"].values())
     r = e["rate"]
@@ -427,8 +463,7 @@ def eventcard(key, e):
                 "Окончание  "
                 + datetime.fromtimestamp(end, MSK).strftime("%d.%m %H:%M МСК"),
                 "Длительность  " + clock(end - e["start"]),
-                f"Участников  {len(e['result'])}",
-                f"Итого   {sum(e['result'].values()):+} BP",
+                f"Откликнулись  {a.count(0) + a.count(1)}",
             ],
         ), [f"list.{key}|Итоги и состав"]
     b = [f"list.{key}|Состав"]
@@ -575,6 +610,8 @@ def _board_kind(msg, c, key):
            for row in msg.components for x in getattr(row, "children", ())
            if str(getattr(x, "custom_id", "")).startswith("b7:")}
     roots = {v.split(".")[0] for v in ids}
+    if key == "управление" and "hq05" in roots:
+        return 2
     if key == "устав":
         # Old charter has no buttons. Match only in the dedicated charter channel.
         if not msg.components and (msg.content.startswith("УСТАВ\n") or
@@ -645,8 +682,7 @@ async def publish(c, key, card, b, content="", e=None, *, ping=None):
             p = {"id": boards[0].id, "pin_checked": True} if boards else {}
         design=plus.config(s)
         if key=="управление":
-            if s.get("wizard04"):
-                b=[item for item in b if running04(policy04.COMMAND_SECTION.get(item.partition("|")[0].partition(".")[0],"hq"))]
+            b = [item for item in b if hq_available(item)]
             card=(card[0],design["title"]+" • ШТАБ",*card[2:])
         if key=="устав" and design["rules"]:
             content=d.utils.escape_mentions(design["rules"])
@@ -706,7 +742,7 @@ async def publish(c, key, card, b, content="", e=None, *, ping=None):
             sig = "fallback:" + sig
         if e and e["closed"]:
             return
-        v = buttons(*b)
+        v = hq_view(b, style.get("headings")) if key == "управление" else buttons(*b)
         mid = p.get("id") or (e and e.get("mid"))
         if mid:
             try:
@@ -2086,7 +2122,7 @@ async def act(i, k, args, x):
             events76.pages("list." + args[0], page, (len(e["votes"]) + 14) // 15),
         )
     check(
-        mod,
+        mod or (k == "alarm" and access8.raid_member(s, i)),
         "Это действие доступно штабу. Участники отвечают кнопками в канале «сборы».",
     )
     if k == "formats":
@@ -2877,6 +2913,15 @@ def register():
                 return await handle(i, cid[7:], vals)
         if i.type == d.InteractionType.component and i.message.author == bot.user:
             key = i.data.get("custom_id", "")
+            if key.startswith("b7:release:"):
+                import bunker_releases
+                return await bunker_releases.interact(B, i, key)
+            if key.startswith("b7:hq05."):
+                group = HQ_GROUPS.get(key.split(".", 1)[1])
+                values = i.data.get("values", [])
+                if not group or len(values) != 1 or values[0] not in group[1]:
+                    return await i.response.send_message("Обновите панель Штаба.", ephemeral=True)
+                return await handle(i, values[0])
             if key == "b7:mdfile" and i.data.get("values"):
                 key += "." + i.data["values"][0]
             if key.startswith("b7:"):

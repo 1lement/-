@@ -13,10 +13,15 @@ def source(i):
 
 
 async def defer(i, *, ephemeral=True, thinking=True):
+    if getattr(i.response, "type", None) == d.InteractionResponseType.deferred_channel_message:
+        return
     return await i.response.defer(ephemeral=ephemeral, thinking=False if source(i) else thinking)
 
 
 async def _deliver(i, follow, *args, **kw):
+    # Discord accepts view=None for edits, but Webhook.send requires omission.
+    if kw.get("view") is None:
+        kw.pop("view", None)
     if not source(i):
         method = i.followup.send if follow else i.response.send_message
         return await method(*args, **kw)

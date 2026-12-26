@@ -31,6 +31,20 @@ async def run():
             return ref
         i=await click("vault9.menu")
         assert i.followup.send.call_args.kwargs["ephemeral"]
+        for uid in (1,11):
+            empty=await click("vault9",uid=uid)
+            sent=empty.followup.send.call_args
+            assert "view" not in sent.kwargs and sent.kwargs["ephemeral"]
+            assert not b.s.get("safe_history")
+        import sqlite3
+        before=b.s.copy()
+        with patch.object(b.db,"save",side_effect=sqlite3.OperationalError("locked")):
+            try:
+                await v.route(b,interaction(1),["add","0","-"],["Test","0123"],False)
+            except sqlite3.OperationalError:
+                assert b.s==before
+            else:
+                raise AssertionError("Expected rollback")
         i=await click("vault9.add.0")
         assert i.response.send_modal.call_args.args[0].custom_id=="b8form:vault9.add.0.-"
         await click("vault9.add.0.-",["OuterTest","0123"],uid=13)
@@ -68,6 +82,37 @@ async def run():
         ref=await approve("vault9.reset.6")
         await click(ref[3:])
         assert b.s['safe_rev']==7 and not v.load(b.s,101)
+        lost=interaction(1)
+        lost.followup.send.side_effect=TimeoutError()
+        try:
+            await v.route(b,lost,["add","7","-"],["Test","0123"],False)
+        except ValueError as exc:
+            assert "уже сохранены" in str(exc)
+        else:
+            raise AssertionError("Expected missing Discord acknowledgement")
+        assert b.s["safe_rev"]==8 and len(v.load(b.s,101))==1
+        # Both interactions reach the Discord defer before either writes.
+        barrier=asyncio.Barrier(2)
+        async def edit_same_revision(uid):
+            i=interaction(uid)
+            async def defer(**kw):
+                await barrier.wait()
+            i.response.defer=defer
+            await v.route(b,i,["add","8","-"],[f"Entry {uid}","0234"],False)
+        results=await asyncio.wait_for(asyncio.gather(
+            edit_same_revision(1),edit_same_revision(13),return_exceptions=True),timeout=3)
+        assert results.count(None)==1 and sum(isinstance(r,ValueError) for r in results)==1
+        assert b.s["safe_rev"]==9 and len(v.load(b.s,101))==2
+        revoked=interaction(12)
+        async def revoke(**kw):
+            b.s["safe_roles"]=[]
+        revoked.response.defer=revoke
+        try:
+            await v.route(b,revoked,[],None,False)
+        except ValueError:
+            revoked.followup.send.assert_not_awaited()
+        else:
+            raise AssertionError("Access was revoked during defer")
         assert v.parse("🏠 Дом — 0010\nБаза: 0020")
         print("OK • права, форма, выдача, журнал, генерация, оповещение, удаление, сброс, повтор")
 if __name__=="__main__":

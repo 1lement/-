@@ -9,6 +9,7 @@ function page(label,title){
 }
 let activeGuild=null
 const previewAPI=route==='/demo'?demoFlow():null
+document.body.dataset.screen=route.slice(1)||'home'
 async function api(action,data){
  if(previewAPI)return previewAPI(action,data)
  if(data&&activeGuild)data={gid:activeGuild,...data}
@@ -22,6 +23,7 @@ function trouble(e){
  }
  if(['401','403'].includes(e.message)){
  page('ЛИЧНЫЙ КАБИНЕТ','Вход через Discord')
+ main.classList.add('login06')
  const error=new URLSearchParams(location.search).get('error')
  if(error)el('p',main,({setup:'Вход через Discord ещё не настроен. Владельцам доступна личная ссылка.',discord:'Вход отменён или Discord не ответил.',state:'Ссылка устарела. Начните вход заново.'})[error]||'Повторите вход.')
  el('a',main,'Войти через Discord →','button primary').href='/oauth/start'
@@ -44,7 +46,13 @@ if(navToggle&&siteLinks){
    const open=navToggle.getAttribute('aria-expanded')!=='true'
    navToggle.setAttribute('aria-expanded',String(open));siteLinks.classList.toggle('is-open',open)
  }
- document.addEventListener('keydown',e=>{if(e.key==='Escape'){navToggle.setAttribute('aria-expanded','false');siteLinks.classList.remove('is-open')}})
+ function closeNavigation(){
+   navToggle.setAttribute('aria-expanded','false')
+   siteLinks.classList.remove('is-open')
+ }
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&siteLinks.classList.contains('is-open')){closeNavigation();navToggle.focus()}})
+ siteLinks.addEventListener('click',closeNavigation)
+ document.addEventListener('click',e=>{if(!navToggle.contains(e.target)&&!siteLinks.contains(e.target))closeNavigation()})
  for(const a of siteLinks.querySelectorAll('a'))if(a.getAttribute('href')===route){a.setAttribute('aria-current','page')}
 }
 syncHeader()
@@ -190,7 +198,7 @@ async function clanTopPage(){
  for(const [k,title,values] of [['region','Регион',['','EU','RU/CIS','NA','SA','ASIA','OCE','OTHER']],['server_type','Тип сервера',['','Vanilla','x2','x3','x5+','Modded','Other']]]){const f=el('select',el('label',controls,title));for(const v of values)f.add(new Option(v||'Все',v));extra[k]=f}
  for(const [k,title,max] of [['age','Ваш возраст',120],['hours','Ваши часы Rust',1000000],['online','В голосе от',1000000]]){const f=el('input',el('label',controls,title));f.type='number';f.min=0;f.max=max;f.step=1;f.placeholder='Любое';extra[k]=f}
  const favorite=el('input',el('label',controls,'Избранное на этом устройстве','check'));favorite.type='checkbox'
- const list=el('div',main,'','clan-grid'),status=el('p',main);status.setAttribute('role','status')
+ const list=el('div',main,'','clan-grid'),status=el('p',main,'','state06');status.setAttribute('role','status')
  const pagination=el('div',main,'','actions'),prev=el('button',pagination,'← Назад'),next=el('button',pagination,'Далее →')
  prev.disabled=next.disabled=true
  let generation=0,timer,offset=0
@@ -205,7 +213,7 @@ async function clanTopPage(){
      const clans=rows.slice(0,size);prev.disabled=offset===0;next.disabled=rows.length<=size
      list.replaceChildren();for(const c of clans)clanCard(list,c)
      status.textContent=clans.length?'Показаны '+(offset+1)+'–'+(offset+clans.length):'Подходящих кланов нет. Публичные карточки появляются после публикации владельцем.'
-   }catch(e){if(current===generation)status.textContent='Не удалось загрузить каталог. '+e.message}
+   }catch(e){if(current===generation){status.textContent='Не удалось загрузить каталог. ';networkButton(status,'Повторить',draw)}}
  }
  search.oninput=()=>{generation++;offset=0;clearTimeout(timer);timer=setTimeout(draw,250)}
  open.onchange=sort.onchange=()=>{offset=0;clearTimeout(timer);draw()}

@@ -77,7 +77,16 @@ class Gateway(d.Client):
             if i.guild:
                 if not licenses.allowed(i.guild.id):
                     return await i.response.send_message("Доступ временно закрыт. Свяжитесь с 1lement.",ephemeral=True)
-                app = await self.ensure(i.guild)
+                setup = i.type == d.InteractionType.application_command and (i.data or {}).get("name") == "setup"
+                if setup:
+                    await i.response.defer(ephemeral=True, thinking=True)
+                try:
+                    app = await self.ensure(i.guild)
+                except Exception:
+                    if not setup:
+                        raise
+                    logging.exception("Запуск мастера %s", i.guild.id)
+                    return await i.followup.send("Не удалось запустить мастер. Проверьте доступ бота и повторите /setup.", ephemeral=True)
                 if i.type==d.InteractionType.application_command:
                     licenses.command()
                 await type(self.tree)._call(app.tree, i)

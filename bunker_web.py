@@ -21,20 +21,22 @@ cookie = "__Host-bunker"
 headers = {"Cache-Control":"no-store", "Referrer-Policy":"no-referrer",
            "Content-Security-Policy":"default-src 'self'; img-src 'self' https://cdn.discordapp.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"}
 
-BUILD_ID = "setup04-20261226"
+BUILD_ID = "center08-20261226"
 # The checked hashes identify the UI files in the release independently of caches.
 UI_SHA256 = {
-    "index.html": "77e764619e2f481ab93195f3296842cc43eba1c6b9b648937582ea5a47e66c24",
+    "field.css": "6e66f42c82ef02e7a9b2a12ce91229e0b96428e2ba49058cd42b8b15f0a61d5a",
+    "outpost.webp": "ecb4803c9df0006e036a6ee1727fb0b41feb1e69397bbe81d2d653ff09226526",
+    "index.html": "e8bf70d9c3344876f16d6a573978d4e908ec54c17232f015961c754ceebca3d0",
     "style.css": "0323d3ece74947cd94326713e0b7b9b219f63aa56f7d82f2dd7c0ba9b961bb70",
     "deck.css": "f999a599d381fcad8bc29adaa1a839e3ae84f9fee6e12aa9ca98da2bdd879fbb",
     "studio.css": "00609d56517d26d541d6537ea466bb2167ec081a31d93ec681f4ecde0fd48241",
-    "app.js": "5ae756dae52c099b7e6ad6102de211877eb7b46a2c0e3dba60730a1e3210b388",
-    "account.js": "d5226b8afb1fafd04fb1c47bdfee7e432cafe19d6220b82c868c61c841a2c76e",
+    "app.js": "3dc178e35bdab45f98b53e5f2101286ff2d3389583810bcc546e6e27c816a156",
+    "account.js": "62ed234fa07f495d0a9d9f716c79c760dde090a4a23e2f2bd1f6148656417912",
     "member.js": "9d7548e9bb11430201a498b386352ab53558194da3edc221a760b20bd1378eae",
-    "hub.js": "fa05c80f8faed9a49b9f7816e651bbd7c318e7e90d5895ad21b676940be41f6f",
+    "hub.js": "a5cac37220159527ebb36946aaaf1966c754b65dc52e134b2c0e80378751f177",
     "dashboard.js": "c723d1893587516bbd2697efaaf431d2feacece988619a92dc4c55b315184dd0",
     "manual.js": "bc01b33482e7d8c2726cb008849b16e27d00903e7456047fa52bfd42fcb3cb90",
-    "command.js": "eca1aa1a31f13c282e01d82c248e4b8b2b08e8a7d906fb52e8779276e6f708b3",
+    "command.js": "cdeb8089e80e708651049e59fa0a50f96d012442627c907caab256b973ffc49a",
     "studio.js": "c023f6d7d4a8934c9fa06a72154cc645cbe977b80eabc9dff9148b1a8aa8174c",
     "bunker.webmanifest": "b0b092f4e3460ed819fcd2d4f9221c03fa0a3870ed1595853f186bde41a1ac38",
     "field-hero.png": "74874a6cc50be2afdf3cf94ada884579cdbb7548b0802626d1c25333b3786793",
@@ -46,7 +48,7 @@ UI_SHA256 = {
     "latin.woff2": "f052ee44c3728dfd23aba8a4567150bc314d23903026fbb6ad089422c2df56af",
     "font.ttf": "bc0abcc660bd8b7ad3000ecb2898a27c58a29a50f7ec81652fa12e75148d09df",
     "flow.css": "1c968a9b4bb0d6ea2e53869c58b2bd411212e12b707b89b53162aea0a36a10b2",
-    "settings.js": "00a5950fb6970ba8e07107e9b2cb05d7616319555d4f293d8d77408476f98051",
+    "settings.js": "92bebdf5d5505672856a160045314d6a8ab234ac59aa37232bfd8486b7d15483",
     "discord-controls.js": "92e74a8920e2ae2fb7a4fa1cb583fbdf2c33b5f44d249f3511ae065b53d17582",
     "motion.js": "339fa411a5d86859220cc4348980c5f2b4f8af3fde99ac7aa30aeb77a5d99b80",
     "demo-flow.js": "08c18e2ea1e3f80f2ae57db03823e86acc907932df510b5015300c748aad017b",
@@ -54,8 +56,9 @@ UI_SHA256 = {
     "recruit-closed.gif": "6086629a6106610b0f4aa81daf83eb71d0a8481acc1ef4aad9dcb3d3a3b33be8",
     "immersive.css": "9562143f17fe239f5b3e40f7b78a00deb074890aa50b615e2135b64f35911714",
     "immersive.js": "693227d7cb040f0c51af5f3b1ce4e858d21d52304863d284c9fd51438ba7d23f",
-    "sw.js": "b91670911a2454bc0e2a344e4b927bc18dc67bdb65a1669e594f9a6f0aad485f",
-    "network.js": "d3116acb0927275c9e8b87c82804f3026c7b65c1c1f7ccd6153bde8776e793b8",
+    "sw.js": "6cbf33a0f8f4983fa419e5b3200efe2e368c252ae83856f3e8f79898bb31841d",
+    "raid.js": "afcff6efd2e92b6193de41915c7c7facf5c72dc4d11f6792c61af8552c7677f2",
+    "network.js": "056451b99096eecf8e4fc3ef3eb6d1568a47de60d1fca30b149193957fc84853",
     "brand-banner.webp": "cd916de236711e2e64f871296c77ac040b462ca78067cf94419ffeb7cd06132e",
     "brand-avatar.webp": "9d43cc869a9ac7126ee5a6941bc1c0735c4b8d1385c4db4276694a3300474430",
     "app192.png": "5afc06de63dce6a964aac2ffa5b5582a1fe93e086e200459c736276b98e1abfc",
@@ -343,7 +346,7 @@ def mount(app, host, domain):
                 raise web.HTTPConflict()
         if action in ('player-ad','wipe-ready','system-health','player-moderate','analytics-export'):
             import bunker_network
-            if not account:
+            if not account and not (action=='wipe-ready' and g and str(g.id)==data.get('gid') and host.get_guild(g.id) is g):
                 raise web.HTTPUnauthorized()
             if action in ('system-health','player-moderate'):
                 if access.dev()!=str(uid):raise web.HTTPForbidden()

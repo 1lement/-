@@ -43,6 +43,7 @@ def enabled(b, name):
         "setexternal": "staff_roles",
         "warnreason": "warn",
         "alarm": "raid-alert",
+        "raid": "raid-alert",
         "position9": "raid-alert",
         "ready9": "raid-alert",
         "limits9": "raid-alert",
@@ -125,6 +126,7 @@ def register(b):
         ("staff_roles", "extroles", "Подключить внешние роли"),
         ("review", "review", "Поток заявок"),
         ("raid-alert", "alarm", "Объявить антирейд"),
+        ("raid", "alarm", "Антирейд дома • немедленно оповестить клан"),
         ("apply", "apply", "Заявка на вступление"),
     ]:
 
@@ -142,18 +144,18 @@ def register(b):
 
 
 async def pin(b, c, msg):
-    if not hasattr(msg, "pin") or getattr(msg, "pinned", False):
+    if not callable(getattr(msg, "pin", None)) or getattr(msg, "pinned", False):
+        return
+    if getattr(getattr(msg, "channel", c), "id", None) != c.id:
         return
     try:
+        if hasattr(c, "permissions_for") and not c.permissions_for(c.guild.me).pin_messages:
+            logging.info("Нет права закреплять сообщения в канале %s", c.id)
+            return
         await msg.pin(reason="БУНКЕР • постоянная панель")
-    except d.HTTPException:
-        await health.alert(
-            b,
-            c.guild,
-            "Закрепление",
-            c.name,
-            "Проверьте право закреплять сообщения и лимит закреплений.",
-        )
+    except (d.HTTPException, OSError, TimeoutError) as exc:
+        logging.warning("Панель %s в канале %s опубликована без закрепления: %s (%s)",
+                        msg.id, c.id, type(exc).__name__, getattr(exc, "code", None))
 
 
 async def welcome(b, m, c):

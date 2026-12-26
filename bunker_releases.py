@@ -170,6 +170,88 @@ def history():
     return _history
 
 
+def enabled(b, g):
+    s = b.s
+    return (s.get("guild") == g.id and s.get("ready")
+            and "updates" in s.get("installation_sections", ())
+            and "updates" not in s.get("installation_disabled", ())
+            and not s.get("disabled8", {}).get("updates")
+            and "updates" not in getattr(getattr(b, "access8", None), "blocked", ()))
+
+
+def notice(item, marker, current):
+    import discord as d
+    embed = d.Embed(title=item["title"], colour=0xff773f,
+                    description="Новая версия уже запущена. Участникам ничего устанавливать не нужно."
+                    if current else "Предыдущий выпуск • действия доступны в последнем сообщении.")
+    for k, label in LABELS.items():
+        if item[k]:
+            embed.add_field(name=label, value="\n".join("• "+line for line in item[k])[:1024], inline=False)
+    embed.set_footer(text=marker)
+    view = d.ui.View(timeout=180)
+    if current:
+        embed.add_field(name="Что делать владельцу или техадминистратору",
+                        value="Проверьте Штаб. Если остались старые кнопки, обновите панели ниже. "
+                              "Для подключения новых разделов откройте /setup → Модули. "
+                              "Если команда недоступна, проверьте права через /diag.", inline=False)
+        view.add_item(d.ui.Button(label="Обновить панели", style=d.ButtonStyle.primary,
+                                  custom_id=f"b7:release:{item['seq']}:preview"))
+    return embed, view if current else None
+
+
+async def interact(b, i, key):
+    import discord as d
+    import bunker_setup
+    import bunker_roles
+    from aiohttp import web
+    g, s = i.guild, b.s
+    rows = history()
+    seq, _, action = key.removeprefix("b7:release:").partition(":")
+    async def reply(text, view=None):
+        return await i.followup.send(text, ephemeral=True, **({"view":view} if view else {}))
+    await i.response.defer(ephemeral=True, thinking=True)
+    if not g or not enabled(b, g):
+        return await reply("Уведомления отключены. Проверьте разделы в /setup.")
+    c = g.get_channel(s["channels"].get(KEY, 0))
+    if (not c or c.type != d.ChannelType.text or c.id != i.channel_id
+            or not c.category_id or c.category_id != s["cats"].get("ШТАБ")
+            or any(k != KEY and v == c.id for k, v in s["channels"].items())
+            or not b.journal.private(c) or not bunker_roles.admin(b, g, i.user.id)):
+        return await reply("Только владелец или техадминистратор в закрытом канале обновлений.")
+    if not rows or seq != str(rows[0]["seq"]) or s.get("release_cursor") != rows[0]["seq"]:
+        return await reply("Это старое уведомление. Откройте последний выпуск.")
+    version = f"{seq}:{rows[0]['date']}"
+    if s.get("panels_release") == version:
+        return await reply("Панели для этого выпуска уже обновлены. Проверьте Штаб и /diag.")
+    if s.get("pending04") or b.bunker.maintenance(s):
+        return await reply("Сначала завершите обслуживание или незавершённую операцию в /setup.")
+    try:
+        if action == "preview":
+            result = await bunker_setup.handle(b, g, i.user.id,
+                dict(op="preview", kind="panels", rev=s.get("rev8", 0)), release=True)
+            view = d.ui.View(timeout=300)
+            view.add_item(d.ui.Button(label="Подтвердить обновление", style=d.ButtonStyle.success,
+                custom_id=f"b7:release:{seq}:apply:{result['token']}"))
+            return await reply("Будет создана резервная копия. Бот обновит постоянные панели "
+                "в подключённых каналах, восстановит недостающие сообщения и отключит панели "
+                "неактивных разделов. Роли, каналы и выбор модулей сохранятся. "
+                "Подтверждение действует 5 минут. Для отмены закройте это окно.", view)
+        if not action.startswith("apply:"):
+            return await reply("Откройте уведомление заново.")
+        await bunker_setup.handle(b, g, i.user.id, dict(op="apply", token=action[6:]), release=True)
+        s["panels_release"] = version
+        b.db.save()
+    except web.HTTPForbidden:
+        return await reply("Нет доступа к управлению сервером. Проверьте роль и лицензию.")
+    except web.HTTPException as exc:
+        return await reply(exc.text[:1500] + " Откройте последнее уведомление или /setup.")
+    except Exception:
+        logging.exception("Обновление панелей на сервере %s", g.id)
+        return await reply("Результат не подтверждён. Проверьте Штаб, /diag и отчёт в /setup.")
+    return await reply("Обновление завершено. Проверьте меню в Штабе. Если панель отсутствует, "
+                       "проверьте привязку канала в /setup и права бота через /diag.")
+
+
 async def deliver(b,g,rows):
     import discord as d
     s=b.s
@@ -183,7 +265,7 @@ async def deliver(b,g,rows):
     cat=g.get_channel(s["cats"].get("ШТАБ",0))
     if not cat or cat.type!=d.ChannelType.category:
         return
-    if "updates" not in s.get("installation_sections", ()): return
+    if not enabled(b,g): return
     cid=s["channels"].get(KEY)
     channel=g.get_channel(cid) if cid else None
     if cid and channel is None:
@@ -194,25 +276,24 @@ async def deliver(b,g,rows):
         logging.warning("Проверьте закрытый канал обновлений Штаба на сервере %s",g.id)
         return
     perms=channel.permissions_for(g.me)
-    if not (perms.send_messages and perms.read_message_history and perms.embed_links):
+    if not (perms.view_channel and perms.send_messages and perms.read_message_history and perms.embed_links):
         return
     # Recover after the process stopped between Discord accepting the post and db.save().
     sent=set()
     async for msg in channel.history(limit=50):
         if msg.author.id==g.me.id:
             sent.update(e.footer.text for e in msg.embeds)
-    batch=rows[:1] if last is None else [r for r in rows if r["seq"]>last]
+    # Avoid flooding the channel when a long-disabled module is enabled again.
+    batch=rows[:1] if last is None or rows[0]["seq"]-last>3 else [r for r in rows if r["seq"]>last]
     for item in reversed(batch):
         marker=f"BUNKER • Выпуск {item['seq']} • {item['date'][:10]}"
         if marker not in sent:
-            embed=d.Embed(title=item["title"],colour=0xff773f)
-            for k,label in LABELS.items():
-                if item[k]:
-                    embed.add_field(name=label,value="\n".join("• "+line for line in item[k]),inline=False)
-            embed.set_footer(text=marker)
-            if b.busy or s.get("rebuild") or not b.journal.private(channel):
+            embed, view = notice(item, marker, item["seq"] == rows[0]["seq"])
+            if (not enabled(b,g) or s["channels"].get(KEY)!=cid or b.busy
+                    or s.get("rebuild") or not b.journal.private(channel)):
                 return
-            await channel.send(embed=embed,allowed_mentions=d.AllowedMentions.none())
+            await channel.send(embed=embed,allowed_mentions=d.AllowedMentions.none(),
+                               **({"view":view} if view else {}))
         prior=s.get("release_cursor")
         s["release_cursor"]=item["seq"]
         try:

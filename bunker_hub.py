@@ -77,6 +77,10 @@ def validate_plus(b,v):
     require(re.fullmatch(r"#[a-fA-F0-9]{6}",str(v["color"])))
     ids=v["servers"].split()
     require(len(ids)<=4 and all(re.fullmatch("[0-9]{1,14}",n) for n in ids),"До четырёх числовых ID BattleMetrics через пробел.")
+    if v['wipe']!=b.plus.config(s)['wipe']:
+        from bunker_center import history
+        require(not s.get('plan08'),'Завершите план в WIPE CENTER перед сменой даты.')
+        require(not any(h['wipe']==v['wipe'] for h in history(s)),'Эта дата уже в архиве.')
     patch["plus"]=v
     if b.plus.config(s)["servers"]!=v["servers"]:
         patch.update(monitor={},monitor_due=0)
