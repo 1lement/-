@@ -131,11 +131,12 @@ def channel_permissions(g, s, category, name, chat):
         and name not in ("вступить-в-клан", "устав", "тикеты")
     ):
         ow[guest] = d.PermissionOverwrite(view_channel=False)
-    raid = g.get_role(s["roles"].get("Рейд-лидер", 0))
-    if raid and name in ("Рейд", "сборы"):
-        ow[raid].priority_speaker = True
-        ow[raid].mention_everyone = True
-        ow[raid].send_messages = True
+    for rid in access8.role_ids(s,"Рейд-лидер"):
+        raid = g.get_role(rid)
+        if raid and raid in ow and name in ("Рейд", "сборы"):
+            ow[raid].priority_speaker = True
+            ow[raid].mention_everyone = True
+            ow[raid].send_messages = True
     return ow
 
 
@@ -162,7 +163,7 @@ def has(s, m, roles):
     return not m.bot and (
         access8.leader(m, s)
         or ("Офицер" in roles and access8.external(s, m))
-        or any(r.id in [s["roles"].get(x) for x in roles] for r in m.roles)
+        or access8.matches(s,m,roles)
     )
 
 
@@ -199,9 +200,9 @@ def rights(g, s, roles, public=False, chat=False):
                     speak=True,
                     read_message_history=True,
                 )
-    for k in roles:
-        r = g.get_role(s["roles"].get(k, 0))
-        if r:
+    for rid in access8.all_ids(s,roles):
+        r = g.get_role(rid)
+        if r and not getattr(r,"managed",False):
             ow[r] = d.PermissionOverwrite(
                 view_channel=True,
                 send_messages=chat,
@@ -220,13 +221,15 @@ async def setup(g, db, *, selected=None):
         raise ValueError('Для защищённой структуры используйте /setup.')
     if safe:
         from bunker_installation import structure
+        if "guests" in selected and not g.get_role(s["roles"].get("Гость",0)):
+            raise ValueError("Сначала привяжите гостевую роль.")
         chosen = structure(layout, selected)
     else:
         chosen = layout
     if not safe and "COMMUNITY" not in g.features:
         raise ValueError("Включите сообщество в настройках Discord для форума.")
     from bunker_installation import missing_creation_permissions
-    missing = missing_creation_permissions(g.me.guild_permissions) if safe else ([] if g.me.guild_permissions.administrator else ['administrator'])
+    missing = missing_creation_permissions(g.me.guild_permissions,selected) if safe else ([] if g.me.guild_permissions.administrator else ['administrator'])
     if missing:
         raise ValueError(
             "Не хватает прав для установки: " + ", ".join(missing)
@@ -235,7 +238,7 @@ async def setup(g, db, *, selected=None):
         raise ValueError("Эта база уже привязана к другому серверу.")
     s["guild"] = g.id
     db.save()
-    role_plan = [] if safe and s.get("web_first") else base + jobs
+    role_plan = [] if safe else base + jobs
     for k in role_plan:
         if not g.get_role(s["roles"].get(k, 0)):
             r = await dispatch.send(
@@ -281,10 +284,13 @@ async def setup(g, db, *, selected=None):
                 overwrites=channel_permissions(g, s, category, None, False),
             )
             s["cats"][category] = cat.id
+            s.setdefault("owned04",{})[str(cat.id)]=["cats",category]
+            track_access(s,cat,category,None,False,channel_permissions(g,s,category,None,False),g)
             db.save()
         if not safe and i > 1 and cat.name == f"{i:02} ━━━ {category}":
             await cat.edit(name=f"{i + 1:02} ━━━ {category}")
         for name in items.split():
+            if name=="обновления" and not safe: continue
             if channel(g, s, name):
                 continue
             voice = name[0].isupper()
@@ -339,12 +345,76 @@ async def setup(g, db, *, selected=None):
                     g.create_text_channel, channel_name(name), **opts
                 )
             s["channels"][name] = c.id
+            s.setdefault("owned04",{})[str(c.id)]=["channels",name]
+            track_access(s,c,category,name,voice or forum or name in ("общение","медиа","основной-чат","сдача-фарма"),opts["overwrites"],g)
             db.save()
 
     from ..cogs.guests import setup_zone
 
     if not safe or 'guests' in selected:
         await setup_zone(g, db, isolate_existing=not safe)
+
+
+def role_overwrites(g, overwrites):
+    return {str(role.id):[v.value for v in policy.pair()] for role,policy in overwrites.items()
+            if role != g.default_role and role != g.me and g.get_role(role.id)}
+
+
+def track_access(s, channel, category, name, chat, overwrites, g):
+    # Called only directly after creation. Existing bindings never establish ownership.
+    s.setdefault("managed_access",{})[str(channel.id)] = dict(
+        category=category, name=name, chat=chat, applied=role_overwrites(g,overwrites))
+
+
+async def sync_access(b,g):
+    s=b.s
+    if g.id != s.get("guild") or b.busy or getattr(g,"unavailable",False):
+        return
+    changed=False
+    warnings=[]
+    revision=s.get("rev8",0)
+    remaining=20
+    for cid,row in list(s.get("managed_access",{}).items()):
+        group,key=("channels",row["name"]) if row["name"] else ("cats",row["category"])
+        if s.get(group,{}).get(key)!=int(cid):
+            continue
+        channel=g.get_channel(int(cid))
+        if not channel:
+            continue
+        desired=channel_permissions(g,s,row["category"],row["name"],row["chat"])
+        target=role_overwrites(g,desired)
+        old=row["applied"]
+        for rid in sorted(old.keys() | target.keys(),key=lambda value:value in target):
+            if old.get(rid)==target.get(rid):
+                continue
+            if b.busy or s.get("rev8",0)!=revision or not remaining:
+                if changed:
+                    b.db.save()
+                return
+            role=g.get_role(int(rid))
+            if not role:
+                continue
+            actual=channel.overwrites_for(role)
+            if [x.value for x in actual.pair()]!=old.get(rid,[0,0]):
+                warnings.append(f"{key} · роль {rid} · права изменены вручную")
+                continue
+            if not channel.permissions_for(g.me).manage_roles:
+                warnings.append(f"{key} · нет права управлять ролями")
+                continue
+            remaining-=1
+            try:
+                await channel.set_permissions(role,overwrite=desired.get(role),reason="BUNKER • обновление привязок")
+            except d.HTTPException:
+                warnings.append(f"{key} · роль {rid} · Discord отклонил изменение")
+                continue
+            if rid in target:
+                old[rid]=target[rid]
+            else:
+                old.pop(rid,None)
+            changed=True
+    if changed or s.get("access_warnings",[])!=warnings:
+        s["access_warnings"]=warnings
+        b.db.save()
 
 
 def panel(title, body, kind="info"):

@@ -190,6 +190,11 @@ def boardbuttons(k="bp", page=0):
     )
 
 
+import bunker_installation as policy04
+
+def running04(key):
+    return policy04.active(s,key) and access8.enabled(s,key)
+
 def panels(g):
     yield from bunker.panels(B, g)
     yield (
@@ -280,7 +285,7 @@ def panels(g):
         ["apply|"+clan['apply_label'] if opened else "apply|Набор закрыт", "mystatus|Моя заявка"]
         + (["guest|Войти как гость"] if s.get("guest73") else []))
     if s.get("guest73"):
-        role = g.get_role(s["roles"]["Гость"])
+        role = g.get_role(s["roles"].get("Гость",0))
         yield (
             guests.CHAT,
             (
@@ -472,8 +477,7 @@ async def reply(i, text="", b=None, card=None):
             for item in b
             if not getattr(i, "guild", None)
             or not hasattr(i, "user")
-            or access8.required(item.split("|")[0].split(".")[0])
-            <= access8.level(s, i.user)
+            or access8.visible(s,i,item)
         ]
         if allowed_items:
             kw["view"] = buttons(*allowed_items)
@@ -591,7 +595,7 @@ def _board_kind(msg, c, key):
     if key == "вступить-в-клан" and "guestvoice" in roots:
         return None
     markers = {
-        "управление":{"alarm","refresh"}, "вступить-в-клан":{"apply","mystatus"},
+        "управление":{"refresh"}, "вступить-в-клан":{"apply","mystatus"},
         "терминал":{"ai"}, "профиль":{"me","log"}, "контракты":{"daily","log"},
         "рейтинг":{"top","place"}, "сейф-кодов":{"vault9"}, guests.CHAT:{"guestvoice"},
         "Музыка":{"pause","silence"}, "отпуск":{"leave","back"},
@@ -641,6 +645,8 @@ async def publish(c, key, card, b, content="", e=None, *, ping=None):
             p = {"id": boards[0].id, "pin_checked": True} if boards else {}
         design=plus.config(s)
         if key=="управление":
+            if s.get("wizard04"):
+                b=[item for item in b if running04(policy04.COMMAND_SECTION.get(item.partition("|")[0].partition(".")[0],"hq"))]
             card=(card[0],design["title"]+" • ШТАБ",*card[2:])
         if key=="устав" and design["rules"]:
             content=d.utils.escape_mentions(design["rules"])
@@ -788,7 +794,7 @@ async def send_event(g, key):
         " ".join(
             f"<@&{rid}>"
             for rid in sorted(
-                {s["roles"][x] for x in base if x in s["roles"]}
+                access8.all_ids(s,base)
                 | access8.external_ids(s)
             )
         )
@@ -853,8 +859,8 @@ async def roomrights(c, r):
     g = c.guild
     extra = ["Гость"] if r.get("guest") else []
     ow = rights(g, s, base + extra, False, True)
-    for name in ["Рекрут", "Основа"] + extra:
-        role = g.get_role(s["roles"][name])
+    for rid in access8.all_ids(s,["Рекрут", "Основа"] + extra):
+        role = g.get_role(rid)
         if role:
             ow[role].connect = not r["locked"]
             ow[role].view_channel = not r["hidden"]
@@ -1358,7 +1364,7 @@ async def act(i, k, args, x):
     if has(s, i.user, base):
         db.online.add(u)
     p = db.user(u)
-    mod = has(s, i.user, staff) or (
+    mod = (k in access8.STAFF and access8.decision(s,i.user,k) is True) or has(s, i.user, staff) or (
         access8.raid_lead(s, i.user) and k in ("alarm", "formats", "create")
     )
     if k == "upgrade" and admin(i.user) and install74.fingerprint() != install74.loaded:
@@ -1627,17 +1633,12 @@ async def act(i, k, args, x):
                 z["type"] == "apply" and m,
                 "Кандидат покинул сервер или заявка недоступна.",
             )
-            check(
-                all(
-                    g.get_role(s["roles"].get(role, 0))
-                    for role in ("Рекрут", jobs[int(args[1])])
-                ),
-                "Не найдена роль рекрута или специализации. Сначала обновите структуру.",
-            )
+            assigned = [g.get_role(s["roles"].get(role, 0)) for role in ("Рекрут",jobs[int(args[1])])]
+            check(all(r and r.is_assignable() and not r.permissions.value for r in assigned),
+                  "Проверьте основные роли для выдачи, их права и положение ниже бота.")
             await dispatch.send(
                 m.add_roles,
-                g.get_role(s["roles"]["Рекрут"]),
-                g.get_role(s["roles"][jobs[int(args[1])]]),
+                *assigned,
                 reason="Bunker74:ticket",
             )
             if guests.guest(s, m):
@@ -2392,7 +2393,7 @@ async def tick():
     try:
         if busy:
             return
-        account(g)
+        if running04("progress"): account(g)
         db.save()
     except Exception:
         logging.exception("Учёт")
@@ -2504,10 +2505,10 @@ async def update():
     try:
         t = int(time.time())
         roster(g)
-        await guard(demo, g)
+        if running04("progress"): await guard(demo, g)
         if not s.get('safe_install') and not s.get("support_applied") and t >= s.get("support_retry_at", 0):
             s["support_retry_at"] = t + 120
-            await guard(support.migrate, B, g)
+            if running04("tickets"): await guard(support.migrate, B, g)
         if s.get("backup") != day(t):
             try:
                 db.backup(
@@ -2516,14 +2517,14 @@ async def update():
                 s["backup"] = day(t)
             except Exception:
                 logging.exception("Резервная копия")
-        for key, e in list(s["events"].items()):
+        for key, e in list(s["events"].items()) if running04("events") else (): 
             if e.get("purge"):
                 await guard(events76.cleanup, B, g, key, e)
             elif not e["closed"]:
                 await guard(send_event, g, key)
                 await guard(events76.reserve, B, g, e, key)
-        await guard(answers76.retry, B, g)
-        for q in list(s["queue"][:5]):
+        if running04("tickets"): await guard(answers76.retry, B, g)
+        for q in list(s["queue"][:5]) if running04("progress") else (): 
             if t < q.get("retry", 0):
                 continue
             c = chan(g, "консоль")
@@ -2538,7 +2539,7 @@ async def update():
                 s["queue"].remove(q)
                 s["queue"].append(q)
             db.save()
-        for cid, r in list(s["rooms"].items()):
+        for cid, r in list(s["rooms"].items()) if running04("voice") else (): 
             c = g.get_channel(int(cid))
             if c:
                 await guard(maintain, c, r, t)
@@ -2548,7 +2549,7 @@ async def update():
             if not panel_enabled(key):await guard(deactivate_panel,g,key)
         for name, card, b in panels(g):
             await guard(publish, chan(g, name), name, card, b)
-        await guard(events76.report, B, g)
+        if running04("events"): await guard(events76.report, B, g)
         db.save()
     except Exception:
         logging.exception("Обновление")
@@ -2580,9 +2581,9 @@ async def services74():
         and s.get("ready")
     ):
         await asyncio.gather(
-            guard(support.tick, B, g),
-            guard(mod74.tick, B, g),
-            guard(core74.tick, B, g),
+            guard(support.tick, B, g) if running04("tickets") else asyncio.sleep(0),
+            guard(mod74.tick, B, g) if running04("moderation") else asyncio.sleep(0),
+            guard(core74.tick, B, g) if running04("core") else asyncio.sleep(0),
             guard(live74.flush, B, g),
             guard(live74.operations, B, g),
         )
@@ -2593,6 +2594,11 @@ async def supervision():
     g = bot.get_guild(s["guild"])
     if g and bot.is_ready() and not busy and not g.unavailable:
         try:
+            import bunker_setup
+            await bunker_setup.bootstrap(B,g)
+            await bunker_setup.finish(B,g)
+            access8.refresh(B,g)
+            await sync_access(B,g)
             if not bunker.maintenance(s):
                 import bunker_releases
                 await bunker_releases.publish(B, g)
@@ -2656,6 +2662,7 @@ def register():
         )
         for g in bot.guilds:
             await sync(g)
+            access8.refresh(B,g)
             from .verify import missing
 
             if missing():
@@ -2684,7 +2691,7 @@ def register():
         if g and s.get("ready"):
             await guard(journal.access, g)
             await guard(mail.trial_access, B, g)
-            await guard(support.migrate, B, g)
+            if running04("tickets"): await guard(support.migrate, B, g)
             if not journal.worker.is_running():
                 journal.emit("actions", "БУНКЕР в сети", "Журнал запущен")
         if not journal.worker.is_running():
@@ -2767,6 +2774,11 @@ def register():
 
     @bot.event
     async def on_member_update(before, after):
+        if after.guild.id == s.get("guild") and before.roles != after.roles and not after.bot:
+            if has(s, after, base):
+                db.online.add(str(after.id))
+            else:
+                db.online.discard(str(after.id))
         if busy or not journal.ours(after.guild.id) or after.bot:
             return
         if before.roles != after.roles:
@@ -2878,15 +2890,16 @@ def register():
                     return
                 if access8.enabled(s, "core") and await core74.message(B, m):
                     return
-                if await mod74.filter_message(B, m):
+                if running04("moderation") and await mod74.filter_message(B, m):
                     return
             journal.remember(m)
-            await guests.moderate(s, m)
+            if running04("guests"): await guests.moderate(s, m)
         except Exception:
             logging.exception("Кэш журнала")
         if (
             not m.guild
             or m.guild.id != s["guild"]
+            or not running04("progress")
             or m.channel != chan(m.guild, "общение")
             or not has(s, m.author, base)
         ):
@@ -2915,7 +2928,8 @@ def register():
 
     @bot.event
     async def on_guild_role_delete(role):
-        if not busy and role.guild.id == s["guild"] and role.id in s["roles"].values():
+        if role.guild.id == s["guild"] and role.id in access8.all_ids(s,set(s["roles"])|set(s.get("role_links",{}))):
+            access8.refresh(B, role.guild, role.id)
             await health8.alert(
                 B,
                 role.guild,

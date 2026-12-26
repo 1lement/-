@@ -72,7 +72,7 @@ def allowed(b, m, z):
     if z.get("owner_only"):
         return m.id == m.guild.owner_id or m.id == b.s.get("support_delegate")
     if z["kind"] == "boss" or z.get("escalated") or z["state"] == 4:
-        return ac.leader(m, b.s) or (
+        return ac.privileged(b.s,m) or (
             m.id == b.s.get("support_delegate") and z["author"] == m.guild.owner_id
         )
     return True
@@ -233,7 +233,7 @@ async def migrate(b, g):
             if key == "тикеты":
                 targets += [g.default_role, g.get_role(s["roles"].get("Гость", 0))]
             if key in ("сборы", "турниры", "мейн", "тикеты"):
-                targets += [g.get_role(s["roles"].get(k, 0)) for k in layout.base]
+                targets += [g.get_role(rid) for rid in ac.all_ids(s,layout.base)]
             for r in set(targets) - {None}:
                 ow = ch.overwrites_for(r)
                 if (
@@ -247,7 +247,7 @@ async def migrate(b, g):
                     key == "тикеты"
                     or r == role
                     or (
-                        r.id == s["roles"].get("Рекрут")
+                        r.id in ac.role_ids(s,"Рекрут")
                         and key in ("сборы", "турниры", "мейн")
                     )
                 ):
@@ -660,8 +660,8 @@ def new_case(b, m, kind, x, target=None):
 async def appoint(b, i, a, val):
     g = i.guild
     b.check(
-        i.user.id == g.owner_id,
-        "Технических администраторов назначает владелец сервера.",
+        i.user.id == g.owner_id or ac.technician(b.s,i.user),
+        "Тех. администраторов назначает владелец или действующий тех. администратор.",
     )
     role = g.get_role(b.s["roles"].get(ac.TECH, 0))
     b.check(
@@ -691,8 +691,10 @@ async def appoint(b, i, a, val):
         )
         give = role not in person.roles
         ref = secrets.token_hex(8)
-        appointments.clear()
-        appointments[ref] = (now() + 30, person.id, role.id, give)
+        for token,row in list(appointments.items()):
+            if row[0] <= now() or row[4] == i.user.id:
+                appointments.pop(token,None)
+        appointments[ref] = (now() + 30, person.id, role.id, give, i.user.id, g.id)
         text = (
             ("Выдать" if give else "Снять")
             + " роль "
@@ -712,11 +714,12 @@ async def appoint(b, i, a, val):
                 "support.techno." + ref + "|Отмена",
             ),
         )
-    data = appointments.pop(a[1], None)
+    data = appointments.get(a[1])
     b.check(
-        data and data[0] >= now() and data[2] == role.id,
+        data and data[0] >= now() and data[2] == role.id and data[4:] == (i.user.id,g.id),
         "Подтверждение устарело. Откройте настройки заново.",
     )
+    appointments.pop(a[1],None)
     if a[0] == "techno":
         return await private_window.respond(i, "Отменено.", ephemeral=True)
     await private_window.defer(i, ephemeral=True, thinking=True)
@@ -726,12 +729,14 @@ async def appoint(b, i, a, val):
         "Состав изменился. Выберите сотрудника заново.",
     )
     if data[3]:
+        b.check(i.user.id==g.owner_id or role.permissions <= i.user.guild_permissions,
+                "Эта роль даёт дополнительные права Discord. Её выдаёт владелец сервера.")
         await person.add_roles(
-            role, reason="Назначение технического администратора владельцем"
+            role, reason=f"Назначение технического администратора · {i.user.id}"
         )
     else:
         await person.remove_roles(
-            role, reason="Снятие технического администратора владельцем"
+            role, reason=f"Снятие технического администратора · {i.user.id}"
         )
     answer = ("Назначен" if data[3] else "Снят") + " • " + person.display_name
     health.log(
@@ -877,7 +882,7 @@ async def route(b, i, args, x):
             s["support_times"] = list(map(int, nums))
         if op in ("delegate", "setdelegate"):
             b.check(
-                uid == g.owner_id,
+                uid == g.owner_id or ac.technician(b.s,i.user),
                 "Независимого сотрудника выбирает владелец Discord-сервера.",
             )
             if op == "delegate":

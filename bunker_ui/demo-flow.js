@@ -226,7 +226,6 @@ function demoFlow(){
    "Билдер": "",
    "Электрик / Трубач": "",
    "Сортировщик": "",
-   "Фармила": "",
    "Фермер / Крафтер": "",
    "Пилот": "",
    "Гость": ""
@@ -305,7 +304,6 @@ function demoFlow(){
    "Билдер": "roles",
    "Электрик / Трубач": "roles",
    "Сортировщик": "roles",
-   "Фармила": "roles",
    "Фермер / Крафтер": "roles",
    "Пилот": "roles",
    "Гость": "roles"
@@ -475,6 +473,15 @@ function demoFlow(){
    }
  }
  for(const type of Object.keys(data.pools))data.pools[type].push([String(++serial),'Резерв'])
+ data.pools.roles.push([String(++serial),'Комбат 2'],[String(++serial),'Комбат 3'])
+ data.pools.recognition=data.pools.roles
+ data.config.bindings=Object.fromEntries(Object.entries(data.config.roles).map(([k,id])=>[k,{primary:id,extra:[]}]))
+ data.config.matrix={}
+ data.actions={alarm:2,formats:2,create:2,newcup:2,activity:2,review:2,play:1,ai:1,settings:3}
+ const labels={"hq": "Штаб", "updates": "Обновления бота", "clan": "Клан и набор", "events": "Сборы и уведомления", "tickets": "Поддержка", "progress": "Профиль, рейтинг и контракты", "social": "Общение и голосовые каналы", "voice": "Приватные комнаты", "moderation": "Модерация и управление", "security": "Сейф и аудит", "welcome": "Приветствия", "core": "ИИ CORE (Pro)", "music": "Музыка (Pro)", "cups": "Турниры (Pro)", "automation": "Автоматизации (Pro)", "guests": "Гостевая зона"}
+ data.plan='Pro'
+ data.wizard={labels,available:Object.keys(labels),selected:Object.keys(labels).filter(k=>k!=='updates'&&data.config.modules[k]!==false),tech:true}
+ let proposal
  function state(){
    data.modules=data.modules.map(([k,t])=>[k,t,data.config.modules[k]])
    return structuredClone(data)
@@ -482,9 +489,23 @@ function demoFlow(){
  return async(action,body)=>{
    if(action==='me')return {}
    if(action==='state')return state()
+   if(action==='installation'){
+     if(body.op==='preview'){
+       if(body.kind!=='install')throw Error('В демо доступна только имитация установки.')
+       proposal=body.selected
+       return {token:'demo',lines:['Демо • Discord не изменится',...proposal.map(k=>labels[k])]}
+     }
+     if(!proposal||body.token!=='demo')throw Error('Повторите предпросмотр')
+     data.wizard.selected=proposal
+     for(const k of Object.keys(data.config.modules))if(labels[k])data.config.modules[k]=proposal.includes(k)
+     proposal=null
+     data.rev++
+     data.wizard.report='Шаблон применён в демо'
+     return {report:data.wizard.report}
+   }
    if(action==='save'){
      for(const [k,v] of Object.entries(body.sections)){
-       if(['roles','channels','cats'].includes(k))Object.assign(data.config[k],v)
+       if(['roles','channels','cats','bindings'].includes(k))Object.assign(data.config[k],v)
        else data.config[k]=structuredClone(v)
      }
      data.rev++;return state()

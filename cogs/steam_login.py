@@ -15,6 +15,8 @@ runner = None
 
 
 def base():
+    if portal.pc_mode:
+        return ""
     if portal.runner and os.getenv("PUBLIC_DOMAIN"):
         return "https://" + os.environ["PUBLIC_DOMAIN"]
     url = os.getenv(
@@ -33,7 +35,7 @@ def register(b):
         name="steam", description="Подтвердить владение профилем через Steam"
     )
     async def login(i: d.Interaction):
-        if not i.guild or i.guild.id != b.s["guild"] or not (runner or portal.runner):
+        if portal.pc_mode or not i.guild or i.guild.id != b.s["guild"] or not (runner or portal.runner):
             return await i.response.send_message(
                 "Для авторизации оператору нужно подключить домен HTTPS. Проверка открытых часов работает отдельно.",
                 ephemeral=True,

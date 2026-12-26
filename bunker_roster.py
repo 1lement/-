@@ -75,6 +75,9 @@ async def moderate(ctx, data):
     elif op == "member-role":
         role = ctx.role(data.get("role"))
         require(type(data.get("add")) is bool)
+        if data["add"] and ctx.uid != ctx.g.owner_id:
+            require(ctx.actor and role.permissions <= ctx.actor.guild_permissions,
+                    "Эта роль даёт дополнительные полномочия Discord.")
         await (m.add_roles if data["add"] else m.remove_roles)(role, reason=reason)
     elif op == "timeout":
         ctx.need("moderate_members")

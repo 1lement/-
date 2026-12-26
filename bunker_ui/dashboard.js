@@ -4,22 +4,23 @@ function dashboard(data){
  page('Управление сервером',data.guild)
  main.classList.add('console5','workbench')
  const layout=el('div',main,'','layout'),aside=el('aside',layout),list=el('div',aside),body=el('article',layout)
- const tabs={overview:'Обзор',...hubTabs,builder:'Конструктор',modules:'Модули',setup:'Быстрый старт',xp:'Опыт и уровни',rates:'Награды за сборы',rooms:'Приватные комнаты',greetings:'Приветствия',structure:'Каналы Discord',roleEdit:'Роли Discord',overwrites:'Права каналов',logging:'События журнала',intake:'Анкета кандидата',alerts:'Тревоги и вайпы',clan:'Клан и набор',roles:'Привязки ролей',channels:'Привязки каналов',cats:'Категории',support:'Поддержка',moderation:'Модерация',rights:'Права модераторов',voice:'Голосовые награды',steam:'Steam',logmode:'Журнал',diagnostics:'Диагностика',map:'Карта Rust',calc:'Калькуляторы',analytics:'Аналитика',people:'Сводка состава',leave:'Отпуска',interviews:'Собеседования',rules:'Автоматизации',rights57:'Доступ к панели',history:'Действия штаба',public:'Страница клана',look:'Внешний вид',copies:'Снимки настроек'}
+ const tabs={overview:'Обзор',...hubTabs,builder:'Конструктор',modules:'Модули',setup:'Быстрый старт',xp:'Опыт и уровни',rates:'Награды за сборы',rooms:'Приватные комнаты',greetings:'Приветствия',structure:'Каналы Discord',roleEdit:'Роли Discord',overwrites:'Права каналов',logging:'События журнала',intake:'Анкета кандидата',alerts:'Тревоги и вайпы',clan:'Клан и набор',roles:'Привязки ролей',matrix:'Матрица полномочий',channels:'Привязки каналов',cats:'Категории',support:'Поддержка',moderation:'Модерация',rights:'Права модераторов',voice:'Голосовые награды',steam:'Steam',logmode:'Журнал',diagnostics:'Диагностика',map:'Карта Rust',calc:'Калькуляторы',analytics:'Аналитика',people:'Сводка состава',leave:'Отпуска',interviews:'Собеседования',rules:'Автоматизации',rights57:'Доступ к панели',history:'Действия штаба',public:'Страница клана',look:'Внешний вид',copies:'Снимки настроек'}
  const prefs=preferences5(data.gid)
  if(data.blocked?.includes('automation'))delete tabs.rules
  if(data.plan){const info=el('p',main,'BUNKER '+data.plan,'tier-note');if(data.plan==='Basic')el('a',info,'Получить PRO','button').href=bunkerSupport;layout.before(info)}
- const settings=new Set('modules setup clan roles channels cats rights moderation voice support logmode xp rates logging rooms greetings theme intake alerts'.split(' '))
+ if(!data.config.matrix)delete tabs.matrix
+ const settings=new Set('modules setup clan roles matrix channels cats rights moderation voice support logmode xp rates logging rooms greetings theme intake alerts'.split(' '))
  if(data.demo){
    for(const k of Object.keys(tabs))if(!settings.has(k))delete tabs[k]
    const demo=el('div',main,'','demo-strip')
    el('b',demo,'Демо • Настройки сохраняются до перезагрузки страницы')
-   accessLinks(demo)
+   if(location.hostname!=='127.0.0.1')accessLinks(demo)
    layout.before(demo)
  }
  let dirty=false,saving=false,draft=structuredClone(data.config)
  draft.modules??=Object.fromEntries(data.modules.map(([k,,on])=>[k,on]))
  data.config.modules??=structuredClone(draft.modules)
- const sections=()=>Object.fromEntries(Object.entries(draft).filter(([k,v])=>JSON.stringify(v)!==JSON.stringify(data.config[k])).map(([k,v])=>[k,['roles','channels','cats'].includes(k)?Object.fromEntries(Object.entries(v).filter(([n,id])=>data.config[k][n]!==id)):v]))
+ const sections=()=>Object.fromEntries(Object.entries(draft).filter(([k,v])=>JSON.stringify(v)!==JSON.stringify(data.config[k])).map(([k,v])=>[k,['bindings','roles','channels','cats'].includes(k)?Object.fromEntries(Object.entries(v).filter(([n,id])=>JSON.stringify(data.config[k][n])!==JSON.stringify(id))):v]))
  const bar=el('div',main,'','savebar dock'),note=el('div',bar)
  bar.hidden=true
  note.setAttribute('role','status')
@@ -31,12 +32,13 @@ function dashboard(data){
    const keys=Object.keys(sections())
    bar.hidden=!keys.length
    note.textContent='Изменено разделов · '+keys.length
-   for(const a of list.querySelectorAll('a'))a.classList.toggle('edited',keys.includes(a.dataset.key))
+   for(const a of list.querySelectorAll('a'))a.classList.toggle('edited',keys.includes(a.dataset.key)||(a.dataset.key==='roles'&&keys.includes('bindings')))
  }
  async function persist(){
    if(bar.hidden||saving)return
    if(!body.querySelector('form')?.reportValidity())return
    const payload=sections()
+   if((payload.bindings||payload.matrix)&&!confirm('Применить изменения прав на сервере «'+data.guild+'»? Доступ участников будет пересчитан сразу.'))return
    saving=true;layout.inert=true;reset.disabled=save.disabled=true;save.textContent='Сохранение…'
    try{
      const next=await api('save',{rev:data.rev,version:data.version,sections:payload})
@@ -80,6 +82,11 @@ function dashboard(data){
    form.addEventListener('draft',()=>dirty=true)
    form.addEventListener('clean',()=>dirty=false)
    if(oldForm)window.scrollTo(0,0)
+   if(data.wizard&&['modules','setup'].includes(key)){
+     update()
+     if(!bar.hidden){el('p',form,'Сохраните или отмените изменения настроек перед запуском мастера.');return}
+     return wizard04(form,data,draw)
+   }
    if(settings.has(key)){
      settingsPage(form,key,data,draft,draw,update,prefs)
      form.onsubmit=e=>{e.preventDefault();persist()}

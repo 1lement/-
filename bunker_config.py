@@ -1,5 +1,6 @@
 """Guild configuration shared with the existing Discord runtime."""
 import hashlib
+import bunker_roles
 import json
 import time
 from aiohttp import web
@@ -70,8 +71,18 @@ def snapshot(b, g):
             cfg[group] = {k:str(s.get(group,{}).get(k) or "") for k in keys}
             choices[group] = {k:("roles" if group=="roles" else str(b.health8.channeltype(group,k)))
                               for k in keys}
+        pools["recognition"] = [[str(r.id),r.name] for r in g.roles if not r.managed and r != g.default_role]
+        cfg["bindings"] = {key:{"primary":primary, "extra":[str(n) for n in sorted(bunker_roles.ids(s,key)) if str(n)!=primary]}
+                           for key,primary in cfg["roles"].items()}
+    actions = {}
+    if hasattr(getattr(b,"access8",None),"required") and "bindings" in cfg:
+        actions = bunker_roles.catalog(b.access8)
+        cfg["matrix"] = s.get("action_roles",{})
     version = hashlib.sha256(json.dumps(cfg,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
-    return dict(config=cfg,version=version,choices=choices,pools=pools,
+    return dict(config=cfg,version=version,choices=choices,pools=pools,actions=actions,
+                role_attention=s.get("role_attention",[]),
+                access_warnings=s.get("access_warnings",[]),
+                permission_history=s.get("permission_history",[])[-10:],
                 limits=limits,labels=getattr(mod,"labels",{}),
                 bitrate=int(getattr(g,"bitrate_limit",96000)//1000),
                 blocked=sorted(getattr(getattr(b,"access8",None),"blocked",set())),
@@ -105,6 +116,14 @@ def changes(b,g,data,state=None):
     group = data.get("group")
     v = data.get("value")
     require(isinstance(group,str) and group in state["config"])
+    if group in ("bindings","matrix","roles"):
+        require(s.get("guild")==g.id, "Сначала завершите /setup.")
+        if group=="matrix":
+            return bunker_roles.matrix_patch(v,state["config"]["roles"],state["actions"])
+        if group=="roles":
+            require(isinstance(v,dict) and isinstance(v.get("key"),str))
+            v={v["key"]:v.get("id")}
+        return bunker_roles.binding_patch(b,g,v,state["config"]["roles"])
     if group == "logmode":
         require(v in ("minimal","normal","debug"))
         return {group:v}
@@ -220,7 +239,11 @@ def batch(b,g,data):
     require(isinstance(sections,dict) and sections and sections.keys()<=state["config"].keys())
     require(b.s.get("guild")==g.id, "Сначала завершите /setup.")
     patch={}
+    require(not ("roles" in sections and "bindings" in sections))
     for key,value in sections.items():
+        if key in ("bindings","roles"):
+            patch.update(bunker_roles.binding_patch(b,g,value,state["config"]["roles"]))
+            continue
         if key not in GROUPS:
             patch.update(changes(b,g,dict(group=key,value=value,version=state["version"]),state))
             continue
@@ -247,6 +270,20 @@ def batch(b,g,data):
 
 def commit(b,g,uid,patch,group):
     s = b.s
+    if "action_roles" in patch or "role_links" in patch:
+        audit = list(s.get("permission_history",[]))
+        delta = {}
+        for field in ("roles","role_links","action_roles"):
+            if field not in patch:
+                continue
+            before, after = s.get(field,{}), patch[field]
+            delta[field] = {k:[before.get(k),after.get(k)] for k in before.keys() | after.keys()
+                            if before.get(k)!=after.get(k)}
+        for field in ("roles","role_links"):
+            for key, pair in delta.get(field,{}).items():
+                delta[field][key]=[list(map(str,v)) if isinstance(v,list) else str(v) if v else None for v in pair]
+        audit.append(dict(actor=str(uid),ts=int(time.time()),changes=delta))
+        patch["permission_history"] = audit[-30:]
     if "disabled8" in patch:
         changed = [k for k,v in patch["disabled8"].items() if v != s.get("disabled8",{}).get(k)]
         if changed:

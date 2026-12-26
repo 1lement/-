@@ -3,6 +3,7 @@
 from pathlib import Path
 import os, logging, time, asyncio
 from collections import OrderedDict
+from bunker_roles import TECH, technician, ids as role_ids, union as all_ids, matches, decision, refresh
 
 state = {}
 owner = 0
@@ -18,13 +19,15 @@ def leader(m, s=None):
     if s is None:
         s = state
     g = getattr(m, "guild", None)
-    if not g or getattr(m, "bot", False):
+    if not g or getattr(m, "bot", False) or (s.get("guild") and s["guild"] != g.id):
         return False
     if m.id == g.owner_id:
         return True
-    return s.get("guild") == g.id and any(
-        r.id == s["roles"].get("Лидер") for r in getattr(m, "roles", [])
-    )
+    return s.get("guild") == g.id and matches(s,m,["Лидер"])
+
+
+def privileged(s, m):
+    return leader(m,s) or technician(s,m)
 
 
 def external_ids(s):
@@ -36,30 +39,20 @@ def external_ids(s):
 
 
 def external(s, m):
+    if getattr(m,"bot",False) or (s.get("guild") and getattr(getattr(m,"guild",None),"id",s["guild"])!=s["guild"]):
+        return False
     return any(r.id in external_ids(s) for r in getattr(m, "roles", []))
 
 
 def raid_lead(s, m):
-    return any(r.id == s["roles"].get("Рейд-лидер") for r in getattr(m, "roles", []))
+    return matches(s,m,["Рейд-лидер"])
 
 
 def trial(s, m):
     return (
         level(s, m) == 1
         and not raid_lead(s, m)
-        and not any(r.id == s["roles"].get("Основа") for r in m.roles)
-    )
-
-
-TECH = "Тех. администратор"
-
-
-def technician(s, m):
-    return bool(
-        s.get("guild")
-        and getattr(getattr(m, "guild", None), "id", None) == s["guild"]
-        and not getattr(m, "bot", False)
-        and any(r.id == s["roles"].get(TECH) for r in getattr(m, "roles", []))
+        and not matches(s,m,["Основа"])
     )
 
 
@@ -72,13 +65,9 @@ def level(s, m):
         or m.guild.id != s.get("guild")
     ):
         return 0
-    ids = {r.id for r in getattr(m, "roles", ())}
-    if external(s, m) or any(
-        s["roles"].get(k) in ids
-        for k in ("Заместитель", "Командир", "Куратор", "Модератор", "Офицер")
-    ):
+    if external(s, m) or matches(s,m,["Заместитель", "Командир", "Куратор", "Модератор", "Офицер"]):
         return 2
-    if any(s["roles"].get(k) in ids for k in ("Основа", "Рейд-лидер", "Рекрут")):
+    if matches(s,m,["Основа", "Рейд-лидер", "Рекрут"]):
         return 1
     return 0
 
@@ -163,6 +152,15 @@ def binding(s, g):
     return ""
 
 
+def visible(s, i, item):
+    key, *args = item.split("|",1)[0].split(".")
+    try:
+        authorize(s, i, key, args)
+        return True
+    except ValueError:
+        return False
+
+
 def authorize(s, i, k, args=()):
     if not i.guild:
         if k not in ("answer", "mdappeal", "onboarding"):
@@ -170,6 +168,8 @@ def authorize(s, i, k, args=()):
                 "Команда доступна на сервере. Откройте её в Discord-сервере клана."
             )
         return
+    if getattr(getattr(i.user,"guild",None),"id",i.guild.id) != i.guild.id:
+        raise ValueError("Участник другого сервера.")
     lvl = level(s, i.user)
     from bunker_installation import COMMAND_SECTION, active
     section = COMMAND_SECTION.get(k)
@@ -208,25 +208,12 @@ def authorize(s, i, k, args=()):
     if msg and s.get("guild") and k not in ("diag", "diagnostic", "mystatus", "status"):
         raise ValueError(msg)
     need = required(k, args)
+    override = decision(s, i.user, k)
+    if override is False:
+        raise ValueError("Роль не даёт доступа к этому действию. Проверьте матрицу полномочий.")
+    if override and need < 3 and not (k == "journal" and args and args[0] != "check"):
+        return
     if lvl == 3:
-        if (
-            technician(s, i.user)
-            and not leader(i.user, s)
-            and k
-            in (
-                "repair",
-                "bind8",
-                "setup",
-                "reinstall",
-                "wipe",
-                "wipeconfirm",
-                "full_setup",
-                "upgrade",
-            )
-        ):
-            raise ValueError(
-                "Развёртывание меняет права Лидера. Попросите владельца выполнить установку."
-            )
         return
     if raid_lead(s, i.user) and k in (
         "alarm",

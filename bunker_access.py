@@ -4,6 +4,7 @@ from pathlib import Path
 from aiohttp import web
 
 import bunker_guard
+import bunker_roles
 DB=None
 WEEK=7*86400
 def db():
@@ -804,7 +805,7 @@ def clan_telemetry(host,guild):
         bucket="Без роли"
         for label,aliases in ROSTER_ROLES:
             if (label=="Лидер" and getattr(member,"id",None)==getattr(guild,"owner_id",None)) or any(
-                str(roles.get(alias,"")) in ids or alias.casefold() in names for alias in aliases):
+                any(str(rid) in ids for rid in bunker_roles.ids(settings,alias)) or alias.casefold() in names for alias in aliases):
                 bucket=label
                 break
         roster[bucket]+=1
@@ -981,7 +982,7 @@ def clan_applications_list(clan_gid,uid,host=None):
     check(isinstance(clan_gid,str) and re.fullmatch(r"[0-9]{15,20}",clan_gid),"Неверный ID клана.")
     is_dev=(str(uid)==dev())
     guild=host.get_guild(int(clan_gid)) if host else None
-    is_owner=bool(guild and str(guild.owner_id)==str(uid))
+    is_owner=bool(guild and bunker_roles.manages(host,guild,int(uid)) and allowed(guild.id))
     if is_dev or is_owner:
         rows=db().execute("SELECT * FROM clan_applications WHERE clan_gid=? ORDER BY created DESC",(str(clan_gid),)).fetchall()
     else:
@@ -1127,7 +1128,7 @@ def clan_ticket_decide(app_id,uid,status,reason="",host=None):
     check(row["status"]=="pending","Заявка уже обработана.")
     profile=clan_profile_get(row["clan_gid"])
     guild=host.get_guild(int(row['clan_gid'])) if host else None
-    is_owner = bool(guild and str(guild.owner_id)==str(uid)) if host else profile and profile["contact_name"]==str(uid)
+    is_owner = bool(guild and bunker_roles.manages(host,guild,int(uid)) and allowed(guild.id)) if host else profile and profile["contact_name"]==str(uid)
     is_dev=(str(uid)==dev())
     check(is_owner or is_dev,"Нет прав на обработку этой заявки.")
     now=int(time.time())

@@ -120,6 +120,8 @@ def verify_target(b, g, group, key, uid):
     obj = h.get(g, group, uid)
     if not obj:
         raise ValueError("Объект не найден. Обновите список.")
+    if group == "roles" and any(n != key and uid in ac.role_ids(b.s,n) for n in h.index()["roles"]):
+        raise ValueError("ID уже используется в другой группе ролей.")
     if any(n != key and v == uid for n, v in b.s[group].items()):
         raise ValueError(
             "Этот объект уже используется для другой привязки. Выберите другой."
@@ -285,8 +287,11 @@ def installation_signature(g, s):
 
 async def setup_wizard(b, i, args, x, confirmed):
     g, s = i.guild, b.s
-    b.check(i.user.id == g.owner_id, 'Мастер установки доступен только владельцу Discord-сервера.')
+    b.check((i.user.id == g.owner_id or ac.technician(s,i.user)), 'Мастер установки доступен владельцу и тех. администратору.')
     b.check(s.get('guild', 0) in (0, g.id) and not b.busy and not s.get('rebuild') and not s.get('radio') and not s.get('lock74'), 'Завершите обслуживание или проверьте привязку базы.')
+    if s.get('wizard04'):
+        import bunker_setup
+        return await b.reply(i,'Мастер установки и модули • '+bunker_setup.url()+'/panel')
     mode = args[0] if args else 'home'
     allowed = installer.available(ac.blocked)
     if mode == 'home':
@@ -307,7 +312,7 @@ async def setup_wizard(b, i, args, x, confirmed):
             try:
                 b.install74.backup(b, g)
                 role = g.get_role(s['roles'].get(ac.TECH, 0))
-                if not role:
+                if not role and not any(g.get_role(rid) for rid in ac.role_ids(s,ac.TECH)):
                     role = await dispatch.send(g.create_role, name=layout.title_role(ac.TECH),
                         colour=d.Colour(0x00C8FF), permissions=d.Permissions.none(),
                         reason='BUNKER • техническая роль для веб-панели')
@@ -345,7 +350,7 @@ async def setup_wizard(b, i, args, x, confirmed):
         b.check(isinstance(x, list) and len(x) == 2 and x[1] == installation_signature(g, s), 'Структура или привязки изменились. Сформируйте план заново.')
         selected = installer.selection(x[0], ac.blocked)
     elif mode == 'full':
-        selected = set(allowed)
+        selected = set(allowed)-{"updates"}
     elif mode in ('select', 'bindselect'):
         selected = installer.selection((getattr(i, 'data', None) or {}).get('values', []), ac.blocked)
     chosen = installer.structure(layout.layout, selected)
@@ -368,7 +373,7 @@ async def setup_wizard(b, i, args, x, confirmed):
         if mode == 'bindselect':
             lines += ['Создание объектов: 0', 'Существующие привязки:'] + [f'{group}: {name} → {uid}' for group in ('roles', 'cats', 'channels') for name, uid in s[group].items()]
         else:
-            lines += ['Создать недостающие роли:'] + [k for k in layout.base + layout.jobs if not g.get_role(s['roles'].get(k, 0))]
+            lines += ['Роли клана не создаются. Выберите существующие роли на сайте.']
             for cat, names in chosen.items():
                 if not g.get_channel(s['cats'].get(cat, 0)):
                     lines.append('Категория: ' + cat)
@@ -376,7 +381,8 @@ async def setup_wizard(b, i, args, x, confirmed):
             if 'КПП' in chosen and 'COMMUNITY' not in g.features:
                 lines.append('Форум «справочник» пропущен: Discord Community не включён.')
             if 'guests' in selected:
-                lines.append('Гостевая зона: создать отсутствующие роль, категорию и каналы. Разрешения старых каналов не меняются.')
+                b.check(g.get_role(s["roles"].get("Гость",0)), "Сначала привяжите гостевую роль.")
+                lines.append('Гостевая зона: создать отсутствующие категорию и каналы. Разрешения старых каналов не меняются.')
         lines.append('Удаление, перемещение и переименование: 0. Новая роль Лидер не получает Discord Administrator.')
         return await ask(b, i, 'setup.' + mode, [sorted(selected), installation_signature(g, s)], 'Подтвердите план установки. Откройте файл для проверки списка объектов. Старые роли, каналы, сообщения и права сохраняются. Резервная копия создаётся перед установкой.', report=d.File(io.BytesIO('\n'.join(lines).encode('utf-8-sig')), filename='setup-plan.txt'))
     async with control:
@@ -431,7 +437,7 @@ async def route(b, i, key, args, x, confirmed=False):
             i,
             "Настройки Лидера",
             [
-                *(["vault9.menu|Управление кодами"] if ac.leader(i.user, s) else []),
+                *(["vault9.menu|Управление кодами"] if ac.privileged(s,i.user) else []),
                 "settings|Привязки",
                 "extroles|Роли штаба",
                 "handbook|Темы справочника",
@@ -441,7 +447,7 @@ async def route(b, i, key, args, x, confirmed=False):
                 "upgrade|Обновить бота",
                 *(
                     ["full_setup|Создать недостающее", "wipe|Переустановка"]
-                    if i.user.id == g.owner_id
+                    if (i.user.id == g.owner_id or ac.technician(s,i.user))
                     else []
                 ),
                 "maintenance|Техработы",
@@ -467,7 +473,7 @@ async def route(b, i, key, args, x, confirmed=False):
         items = [
                 *(
                     ["support.tech|Тех. администратор"]
-                    if i.user.id == g.owner_id
+                    if (i.user.id == g.owner_id or ac.technician(s,i.user))
                     else []
                 ),
                 "support.config|Поддержка",
@@ -481,9 +487,9 @@ async def route(b, i, key, args, x, confirmed=False):
                 "diag|Диагностика",
                 "repair|Сопоставить",
             ]
-        if i.user.id == g.owner_id and portal.runner:
+        if (i.user.id == g.owner_id or ac.technician(s,i.user)) and portal.runner:
             view = b.buttons(*items)
-            panel_url = bunker_web.issue(g, portal.domain_name())
+            panel_url = bunker_web.issue(g, portal.domain_name(), i.user.id)
             view.add_item(d.ui.Button(label="Веб-панель", url=panel_url))
             view.add_item(d.ui.Button(label="Клан в топе", url=panel_url.replace("/panel#", "/panel?section=clanprofile#")))
             return await private_window.follow(
@@ -528,9 +534,9 @@ async def route(b, i, key, args, x, confirmed=False):
     b.check(int(args[2]) == rev, "Настройки изменились. Откройте /settings заново.")
     idx = int(values[0] if key == "choose8" else args[3])
     name = keys[idx]
-    if group == "roles" and name in (ac.TECH, "Лидер") and i.user.id != g.owner_id:
+    if group == "roles" and name in (ac.TECH, "Лидер") and i.user.id != g.owner_id and not ac.technician(s,i.user):
         raise ValueError(
-            "Привязку этой роли меняет только владелец. Свяжитесь с владельцем сервера."
+            "Привязку меняет владелец или тех. администратор."
         )
     if group == "modules":
         if name in s.get('installation_disabled', ()):
@@ -552,6 +558,7 @@ async def route(b, i, key, args, x, confirmed=False):
                 if ac.enabled(s, name)
                 else " · отключён → включён"
             )
+        b.check(not s.get("wizard04"),"Используйте мастер в веб-панели.")
         s.setdefault("disabled8", {})[name] = ac.enabled(s, name)
     elif key == "choose8":
         v = d.ui.View(timeout=None)
@@ -587,6 +594,8 @@ async def route(b, i, key, args, x, confirmed=False):
         if group == "roles" and uid not in s.setdefault("preserved", []):
             s["preserved"].append(uid)
         installer.remember_external(s, group, uid)
+        if group == "roles":
+            s.setdefault("role_links",{})[name] = [v for v in s.get("role_links",{}).get(name,[]) if v != uid]
         s[group][name] = uid
         if group == "channels":
             s["panels"].pop(name, None)
@@ -594,6 +603,8 @@ async def route(b, i, key, args, x, confirmed=False):
                 s["panels"].pop("week76", None)
     s["rev8"] = rev + 1
     b.db.save()
+    if group == "roles":
+        ac.refresh(b,g)
     s.pop("support_applied", None)
     return await b.reply(
         i, "Настройка сохранена. Проверьте /diag.", ["settings|Настройки"]

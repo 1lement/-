@@ -5,6 +5,8 @@ data
 !.env.example
 .git
 .venv
+.venv-pc
+.pc
 **/__pycache__
 *.zip
 BunkerBotHost

@@ -153,6 +153,7 @@ activemq-data/
 .env
 .env.*
 !.env.example
+!.env.pc.example
 data/
 **/data/
 *.db
@@ -229,3 +230,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+.pc/
+.venv-pc/
+.env.pc

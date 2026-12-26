@@ -206,7 +206,7 @@ class Journal:
         g = c.guild
         if c.permissions_for(g.default_role).view_channel:
             return False
-        allowed = {self.s["roles"].get(k) for k in staff} | permissions73.external_ids(
+        allowed = permissions73.all_ids(self.s,staff) | permissions73.external_ids(
             self.s
         )
         for target, ow in c.overwrites.items():
@@ -303,7 +303,7 @@ class Journal:
             except Exception:
                 logging.exception("Доступ новичков")
             try:
-                await self.welcome(g, m, leave)
+                if permissions73.enabled(self.s,"welcome"): await self.welcome(g, m, leave)
             except Exception as exc:
                 logging.exception("Консоль")
                 self.emit("actions", "Ошибка консоли", type(exc).__name__)

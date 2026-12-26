@@ -81,6 +81,74 @@ function moduleCards(root,data,d,draw,update,prefs){
  }
  render()
 }
+function wizard04(form,data,draw){
+ const w=data.wizard,boxes={},note=t=>el('p',form,t)
+ el('h4',form,data.guild+' • '+data.plan)
+ note('1. Проверьте права бота и поднимите его роль выше управляемых. Техадминистратор '+(w.tech?'привязан':'не назначен')+'.')
+ note('2. Сохраните привязки и полномочия в соответствующих разделах. Для отсутствующих каналов мастер предложит создание.')
+ for(const [key,title] of Object.entries({diagnostics:'Диагностика',roles:'Роли',cats:'Категории',channels:'Каналы',matrix:'Полномочия'}))action(form,title,()=>draw(key))
+ if(w.report)note(w.report)
+ if(w.pending)note('Операция прервана. Проверьте выбранные параметры и повторите предпросмотр.')
+ if(w.wait)note('До следующего изменения состава модулей при открытии страницы оставалось '+w.wait+' с.')
+ el('h4',form,'3. Шаблон и модули')
+ const preset=el('select',form),templates={'Пользовательский':w.pending?.selected||w.selected,'Минимальный':[],'Небольшой клан':['clan','events','social'],'Большой клан':['clan','events','social','tickets','voice','progress','security','moderation','welcome','guests'],'Киберспортивный':['events','progress','social','voice','cups','moderation']}
+ for(const name of Object.keys(templates))el('option',preset,name)
+ const grid=el('div',form,'','grid')
+ for(const [key,title] of Object.entries(w.labels)){
+   const row=el('label',grid),box=boxes[key]=el('input',row)
+   box.type='checkbox';box.disabled=key==='hq'||!w.available.includes(key)
+   box.onchange=()=>{preset.selectedIndex=0;invalidate()}
+   el('span',row,title+(w.available.includes(key)?'':' • недоступно'))
+ }
+ const selected=()=>Object.keys(boxes).filter(k=>boxes[k].checked)
+ function invalidate(){result.replaceChildren();form.dispatchEvent(new Event('draft'))}
+ function choose(keys){
+   for(const [key,box] of Object.entries(boxes))box.checked=key==='hq'||!box.disabled&&keys.includes(key)
+ }
+ choose(templates['Пользовательский'])
+ preset.onchange=()=>{invalidate();choose(templates[preset.value])}
+ action(form,'Экспорт шаблона',()=>download57('BUNKER-modules.json',JSON.stringify({version:4,selected:selected()},null,2)))
+ note('Импортируются только разделы. ID сервера и ролей не переносятся. Проверьте местные привязки.')
+ const file=el('input',form);file.type='file';file.accept='.json'
+ file.onchange=async()=>{
+   invalidate()
+   try{
+     if(!file.files[0]||file.files[0].size>8192)throw Error()
+     const doc=JSON.parse(await file.files[0].text())
+     if(doc.version!==4||!Array.isArray(doc.selected)||!doc.selected.every(k=>w.available.includes(k)))throw Error()
+     preset.selectedIndex=0;choose(doc.selected)
+   }catch{el('p',result,'Проверьте файл шаблона и доступность модулей по тарифу.','warn')}
+ }
+ action(form,'Предпросмотр установки',()=>review('install'),'primary')
+ const tools=el('details',form);el('summary',tools,'Сброс и удаление структуры')
+ el('p',tools,'Перед применением создаётся резервная копия. Удаление каналов уничтожит их переписку. Восстановить её из копии нельзя.')
+ tools.hidden=!!data.demo
+ const target=el('select',tools)
+ for(const [k,v] of Object.entries(w.labels))if(k!=='hq')el('option',target,v).value=k
+ target.onchange=invalidate
+ for(const [k,v] of Object.entries({module:'Сброс параметров раздела',remove:'Удаление структуры отключённого раздела',settings:'Сброс общих настроек',stats:'Новый период статистики',panels:'Обновление панелей'}))action(tools,v,()=>review(k))
+ const result=el('div',form);result.setAttribute('aria-live','polite')
+ async function review(kind){
+   result.replaceChildren();const out=el('div',result)
+   try{
+     const plan=await api('installation',{op:'preview',kind,target:target.value,selected:selected(),rev:data.rev})
+     el('h4',out,'Проверьте изменения')
+     for(const line of plan.lines)el('p',out,line)
+     action(out,'Подтвердить и применить',async()=>{
+       if(kind==='remove'&&!confirm('Удалить перечисленные каналы вместе с перепиской?'))return
+       const lock=Array.from(form.querySelectorAll('input,button,select')).filter(x=>!x.disabled)
+       lock.forEach(x=>x.disabled=true)
+       try{
+         const done=await api('installation',{op:'apply',token:plan.token})
+         form.dispatchEvent(new Event('clean'))
+         out.replaceChildren();el('p',out,done.report)
+         if(form.isConnected)dashboard(await api('state'))
+       }catch(e){out.replaceChildren();el('p',out,e.message+' Обновите страницу для проверки результата.','warn')}
+       finally{lock.forEach(x=>x.disabled=false)}
+     },'primary')
+   }catch(e){el('p',out,e.message,'warn')}
+ }
+}
 function settingsPage(form,key,data,d,draw,update,prefs){
  form.className='controls'
  const group=(title,tip)=>pane(form,title,tip)
@@ -109,6 +177,106 @@ function settingsPage(form,key,data,d,draw,update,prefs){
    const next=group('Настроить вручную')
    for(const [id,t] of [['modules','Модули'],['roles','Роли'],['channels','Каналы'],['greetings','Приветствия'],['intake','Анкета'],['moderation','Модерация']])link(next,id,t)
    return
+ }
+ if(key==='roles'&&d.bindings){
+   const page=group('Роли Discord','Подойдёт любая привязанная роль. Бот выдаёт только основную. Без основной роли автоматическая выдача отключена.')
+   const pool=new Map(data.pools.recognition)
+   for(const warning of data.access_warnings||[])el('p',page,warning,'warn')
+   const label=id=>(pool.get(id)||'Роль удалена или недоступна')+' · '+id
+   const names=Object.keys(d.bindings)
+   const select=editField(page,'Роль BUNKER',names[0],'select',render,{items:names.map(k=>[k,roleDisplayNames[k]||k])})
+   const body=el('div',page)
+   function render(){
+     body.replaceChildren()
+     const k=select.value,row=d.bindings[k]
+     const selected=[row.primary,...row.extra].filter(Boolean)
+     if(data.role_attention?.includes(k))el('p',body,'Одна из ролей удалена. Проверьте привязки и основную роль.','warn')
+     if(k==='Тех. администратор')el('p',body,'Каждая из этих ролей даёт полное управление BUNKER на этом сервере.','warn')
+     const used=new Set(Object.entries(d.bindings).filter(([n])=>n!==k).flatMap(([,v])=>[v.primary,...v.extra]))
+     function mark(primary,extra){
+       row.primary=primary
+       row.extra=extra.filter(v=>v!==primary)
+       update();render()
+     }
+     const opts=data.pools.roles.filter(([id])=>!used.has(id)).map(([id])=>[id,label(id)])
+     if(row.primary&&!opts.some(([id])=>id===row.primary))opts.unshift([row.primary,label(row.primary)])
+     editField(body,'Основная роль для выдачи',row.primary,'select',id=>mark(id,row.extra),{items:[['','Не выдавать автоматически'],...opts]})
+     el('p',body,'Распознаются · '+selected.length)
+     for(const id of selected){
+       const line=el('div',body,'','toggle-line')
+       el('span',line,label(id)+(id===row.primary?' · основная':''))
+       action(line,'Отвязать',()=>mark(id===row.primary?'':row.primary,row.extra.filter(v=>v!==id)))
+     }
+     if(k==='Гость')return
+     findBox(body,'Поиск роли Discord по имени или ID',list)
+     const results=el('div',body)
+     function list(q){
+       results.replaceChildren()
+       const choices=[...pool.keys()].filter(id=>!used.has(id)&&!selected.includes(id)&&label(id).toLowerCase().includes(q))
+       for(const id of choices.slice(0,12))action(results,'+ '+label(id),()=>mark(row.primary,[...row.extra,id]))
+       if(!choices.length)el('p',results,'Нет доступных ролей.')
+       if(choices.length>12)el('p',results,'Показано 12 из '+choices.length+'. Уточните поиск.')
+     }
+     list('')
+   }
+   render()
+   return
+ }
+ if(key==='matrix'&&d.matrix){
+   const box=group('Полномочия по действиям','Владелец и тех. администратор сохраняют доступ. Тариф, отключённые модули, ограничения модерации и права Discord остаются в силе.')
+   const names=Object.keys(d.bindings).filter(k=>k!=='Тех. администратор')
+   const title=k=>roleDisplayNames[k]||k
+   const labels={alarm:'Антирейд дома',create:'Создать сбор',formats:'Выбор сбора',newcup:'Создать турнир',cups:'Турниры',play:'Музыка',ai:'CORE',review:'Заявки',support:'Поддержка',vault9:'Сейф',journal:'Журнал',activity:'Активность',settings:'Настройки',refresh:'Обновить панели',setup:'Установка',backup:'Резервная копия',wipe:'Сброс',diag:'Диагностика',guest:'Гости',me:'Профиль',apply:'Заявка в клан',comms_lock:'Радиодисциплина',attendance:'Явка',moderation:'Модерация',warn:'Предупреждение',mute:'Мут',stop:'Завершить сбор',evarchive:'Архив сборов',leave:'Отпуск',vote:'Голосование',guests:'Управление гостями'}
+   Object.assign(labels,{'web.map':'Веб · карта','web.analytics':'Веб · аналитика','web.leave':'Веб · отпуска','web.interviews':'Веб · собеседования','web.people':'Веб · участники'})
+   const ids=Object.keys(data.actions)
+   const label=k=>labels[k]?labels[k]+' · '+k:k
+   const hint=k=>k.startsWith('web.')?'По настройкам доступа к панели':['Общие правила','Участники','Штаб','Руководство'][data.actions[k]]
+   const filter=findBox(box,'Найти действие',()=>render())
+   const source=editField(box,'Скопировать правила действия',ids[0],'select',()=>{},{items:ids.map(k=>[k,label(k)])})
+   const target=editField(box,'В действие',ids[1],'select',()=>{},{items:ids.map(k=>[k,label(k)])})
+   function changeMatrix(){update();render()}
+   action(box,'Скопировать в черновик',()=>{
+     if(Object.hasOwn(d.matrix,source.value))d.matrix[target.value]=[...d.matrix[source.value]]
+     else delete d.matrix[target.value]
+     changeMatrix()
+   })
+   action(box,'Сбросить все правила',()=>{if(confirm('Вернуть стандартные права в черновике?')){d.matrix={};changeMatrix()}})
+   const preview=el('div',box)
+   const log=el('details',box)
+   el('summary',log,'Последние изменения доступа')
+   for(const item of [...(data.permission_history||[])].reverse()){
+     el('p',log,new Date(item.ts*1000).toLocaleString('ru-RU')+' · '+item.actor)
+     for(const [field,rows] of Object.entries(item.changes)){
+       for(const [key,[before,after]] of Object.entries(rows)){
+         const value=x=>x==null?'стандарт':Array.isArray(x)?x.map(title).join(', ')||'—':String(x)
+         el('p',log,(field==='action_roles'?label(key):title(key))+' · '+value(before)+' → '+value(after))
+       }
+     }
+   }
+   const list=el('div',box)
+   function render(){
+     list.replaceChildren()
+     const changed=ids.filter(k=>JSON.stringify(d.matrix[k])!==JSON.stringify(data.config.matrix[k]))
+     preview.textContent=changed.length?'Предпросмотр · '+changed.map(k=>label(k)+' → '+(d.matrix[k]?(d.matrix[k].map(title).join(', ')||'только администраторы'):'по умолчанию')).join(' / '):'Изменений нет'
+     for(const k of ids.filter(k=>label(k).toLowerCase().includes(filter.value.toLowerCase()))){
+       const row=el('details',list,'','setting-box')
+       const custom=Object.hasOwn(d.matrix,k)
+       el('summary',row,label(k)+' · '+(custom?(d.matrix[k].map(title).join(', ')||'Только администраторы'):hint(k)))
+       if(data.actions[k]===3)el('p',row,'Для этого действия сохраняется требование уровня руководства.')
+       action(row,custom?'По умолчанию':'Выбрать роли',()=>{
+         if(custom)delete d.matrix[k];else d.matrix[k]=[]
+         changeMatrix()
+         const next=[...list.children].find(n=>n.dataset.action===k);if(next)next.open=true
+       })
+       row.dataset.action=k
+       if(custom)for(const n of names)toggleControl(row,title(n),d.matrix[k].includes(n),on=>{
+         d.matrix[k]=on?[...d.matrix[k],n]:d.matrix[k].filter(v=>v!==n)
+         changeMatrix()
+         const next=[...list.children].find(v=>v.dataset.action===k);if(next)next.open=true
+       })
+     }
+   }
+   render();return
  }
  if(['channels','roles','cats'].includes(key)){
    const box=group('Ручные привязки Discord','Выберите существующие объекты Discord для каждой функции. BUNKER не создаёт роли автоматически. Для одной роли или канала доступно одно назначение.')

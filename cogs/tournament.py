@@ -1,4 +1,5 @@
 import render_budget
+from bunker_roles import union as bound_roles
 import copy
 import asyncio, time, io, random, math, hashlib, logging
 from datetime import datetime
@@ -405,7 +406,7 @@ async def sync(g, db, buttons):
                     file.reset()
             if not c["mid"]:
                 roles = (
-                    [d.Object(id=s["roles"][r]) for r in base if r in s["roles"]]
+                    [d.Object(id=rid) for rid in sorted(bound_roles(s,base))]
                     if phase == "open" and not c.get("pinged")
                     else []
                 )

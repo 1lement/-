@@ -76,7 +76,7 @@ def query(text):
 
 
 def ffmpeg():
-    if os.name == "nt":
+    if os.name == "nt" and Path("runtime/imageio_ffmpeg/binaries").is_dir():
         return str(
             next(Path("runtime/imageio_ffmpeg/binaries").glob("ffmpeg*.exe")).resolve()
         )
@@ -109,7 +109,7 @@ def resolve(text):
         allowed_extractors=["default", "-generic"],
         js_runtimes=(
             {"node": {"path": str(Path("tools/node.exe").resolve())}}
-            if os.name == "nt"
+            if os.name == "nt" and Path("tools/node.exe").is_file()
             else {"node": {}}
         ),
     )

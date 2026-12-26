@@ -1,4 +1,5 @@
 import render_budget
+from bunker_roles import union as bound_roles
 """Private, guild-scoped cards. Only new announcements create recipient lists."""
 
 import asyncio
@@ -93,7 +94,7 @@ async def level(g, m, card, test=False):
 
 
 def eligible(b, member):
-    roles = {b.s["roles"].get(key) for key in ("Основа", "Рекрут")}
+    roles = bound_roles(b.s,["Основа","Рекрут"])
     return (
         member
         and not member.bot

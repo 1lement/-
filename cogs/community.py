@@ -241,7 +241,7 @@ async def assign(b, g, ids):
             r
             and r != g.default_role
             and not r.managed
-            and uid not in b.s["roles"].values(),
+            and uid not in ac.all_ids(b.s,set(b.s["roles"])|set(b.s.get("role_links",{}))),
             "Выберите существующую внешнюю роль, кроме @everyone и ролей бота.",
         )
     old = b.s.get("external_roles", [])

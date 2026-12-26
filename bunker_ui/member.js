@@ -17,6 +17,12 @@ function toast(text){
  setTimeout(()=>t.remove(),3800)
 }
 async function syncHeader(check=false){
+ if(location.hostname==='127.0.0.1' && route==='/demo'){
+   document.querySelector('.site-links')?.remove()
+   document.querySelector('.nav-toggle')?.remove()
+   document.querySelector('#member').textContent='Демо · без Discord'
+   return
+ }
  const run=++headerRun
  let me
  try{me=await api('me')}catch{return}
@@ -105,12 +111,12 @@ async function servers(){
  el('h3',card,g.name)
  if(g.status==='active')el('p',card,'BUNKER '+(g.plan||'Basic'))
  if(g.manage&&g.status==='active'&&g.plan==='Basic')el('a',card,'Получить PRO','button').href=bunkerSupport
- el('p',card,(g.owner?'Владелец':g.manage?'Управление сервером':'Участник')+(g.count!=null?' · '+g.count+' уч.':''))
+ el('p',card,(g.owner?'Владелец':g.technical?'Тех. администратор':g.manage?'Управление сервером':'Участник')+(g.count!=null?' · '+g.count+' уч.':''))
  if(g.expires)el('p',card,'Срок до '+new Date(g.expires*1000).toLocaleDateString('ru'))
  if(g.reason)el('p',card,g.reason)
  if(g.ready){
- if(g.team&&!g.owner)el('a',card,'Штаб','button primary').href='/team?g='+g.id
- if(g.owner&&!profileOnly)el('button',card,'Управлять','primary').onclick=()=>api('choose',{gid:g.id}).then(()=>location.assign('/panel')).catch(trouble)
+ if(g.team&&!g.owner&&!g.technical)el('a',card,'Штаб','button primary').href='/team?g='+g.id
+ if((g.owner||g.technical)&&!profileOnly)el('button',card,'Управлять','primary').onclick=()=>api('choose',{gid:g.id}).then(()=>location.assign('/panel')).catch(trouble)
  el('button',card,'Мой профиль').onclick=()=>profile(g.id).catch(trouble)
  }else{
  if(g.manage&&g.install_url){const a=el('a',card,'Подключить BUNKER','button primary');a.href=g.install_url;a.target='_blank';a.rel='noopener noreferrer'}

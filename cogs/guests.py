@@ -59,6 +59,7 @@ async def setup_zone(g, db, *, isolate_existing=True):
     if not cat:
         cat = await g.create_category("02 ━━━ " + ZONE, overwrites=ow, **({'position':1} if isolate_existing else {}))
         s["cats"][ZONE] = cat.id
+        s.setdefault("owned04",{})[str(cat.id)]=["cats",ZONE]
         db.save()
     for key, title, create in [
         (CHAT, "общение", g.create_text_channel),
@@ -68,6 +69,7 @@ async def setup_zone(g, db, *, isolate_existing=True):
         if not c:
             c = await create(title, category=cat, overwrites=ow)
             s["channels"][key] = c.id
+            s.setdefault("owned04",{})[str(c.id)]=["channels",key]
             db.save()
         elif c.category_id != cat.id:
             raise ValueError("Верните гостевой канал в гостевую категорию.")

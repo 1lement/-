@@ -40,7 +40,10 @@ async def identify(code,redirect):
 
 
 def mount(app,domain,sessions,cookie,headers):
-    redirect="https://"+domain+"/oauth/callback"
+    from portal import origin
+    redirect=origin(domain)+"/oauth/callback"
+    secure=redirect.startswith("https://")
+    STATE="__Host-bunker-state" if secure else "bunker-pc-state"
     async def begin(request):
         cleanup(sessions)
         if not os.getenv("DISCORD_CLIENT_SECRET"):
@@ -52,7 +55,7 @@ def mount(app,domain,sessions,cookie,headers):
         params=urlencode(dict(client_id=CLIENT,redirect_uri=redirect,scope="identify guilds",
                               response_type="code",state=state))
         resp=web.HTTPFound("https://discord.com/oauth2/authorize?"+params,headers=headers)
-        resp.set_cookie(STATE,state,secure=True,httponly=True,max_age=300,samesite="Lax")
+        resp.set_cookie(STATE,state,secure=secure,httponly=True,max_age=300,samesite="Lax")
         raise resp
 
     async def callback(request):
@@ -71,8 +74,8 @@ def mount(app,domain,sessions,cookie,headers):
         accounts[sid]=account
         access.web_metric("oauth")
         resp=web.HTTPFound("/servers?welcome=1",headers=headers)
-        resp.set_cookie(cookie,sid,secure=True,httponly=True,max_age=access.WEEK,samesite="Lax")
-        resp.set_cookie(STATE,"",secure=True,httponly=True,max_age=0,samesite="Lax")
+        resp.set_cookie(cookie,sid,secure=secure,httponly=True,max_age=access.WEEK,samesite="Lax")
+        resp.set_cookie(STATE,"",secure=secure,httponly=True,max_age=0,samesite="Lax")
         raise resp
     app.router.add_get("/oauth/start",begin)
     app.router.add_get("/oauth/callback",callback)
@@ -81,6 +84,7 @@ def mount(app,domain,sessions,cookie,headers):
 def directory(host,account,uid):
     from bunker_studio import grants
     from bunker_policy import manager, superuser
+    from bunker_roles import manages
     result=[]
     guilds=list(account["guilds"])
     if superuser(uid):
@@ -92,10 +96,10 @@ def directory(host,account,uid):
         if g or manage:
             icon,banner=account.get("images",{}).get(str(gid),[None,None])
             profile=access.clan_profile_get(str(gid))
-            result.append(dict(id=str(gid),name=name,owner=bool(g and g.owner_id==uid),
+            result.append(dict(id=str(gid),name=name,owner=bool(g and g.owner_id==uid),technical=bool(g and g.owner_id!=uid and manages(host,g,uid)),
                 team=bool(g and gid in host.apps and grants(host.apps[gid],g,uid)),manage=manage,installed=bool(g),ready=gid in host.apps and access.allowed(gid),
                 icon=icon,banner=banner,count=g.member_count if g else None,
-                discord=bool(g and manager(g,uid)),
+                discord=bool(g and (manages(host,g,uid) or manager(g,uid))),
                 top_public=bool(profile and profile.get("is_public")),status=item["status"],expires=item["expires"],
                 plan=access.plan(gid)['name'],
                 reason=item["reason"] if manage else "",

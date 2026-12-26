@@ -7,9 +7,9 @@ def missing():
     return [
         str(p)
         for p in [
-            Path("branding"),
-            Path("assets/font.ttf"),
-            *[Path(f"assets/{i}.gif") for i in range(10)],
+            Path(__file__).resolve().parents[1] / "branding",
+            Path(__file__).resolve().parents[1] / "assets/font.ttf",
+            *[Path(__file__).resolve().parents[1] / f"assets/{i}.gif" for i in range(10)],
         ]
         if not p.exists()
     ]

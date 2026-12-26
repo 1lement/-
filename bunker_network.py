@@ -118,7 +118,8 @@ def readiness_for(guild,bot,uid,data):
     votes=[r for r in c.execute('SELECT uid,server FROM wipe_server_votes WHERE gid=? AND wipe=?',(gid,wipe)) if eligible(r['uid']) and r['server'] in servers]
     result['servers']=[dict(id=k,name=bot.s.get('monitor',{}).get(k,{}).get('name','BattleMetrics '+k),votes=sum(r['server']==k for r in votes)) for k in servers]
     result['my_vote']=next((r['server'] for r in votes if r['uid']==str(uid)),None)
-    if guild.owner_id==uid:
+    from bunker_roles import admin
+    if admin(bot,guild,uid):
         result['roster']=[dict(name=guild.get_member(int(r['uid'])).display_name,status=r['status'],role=r['role']) for r in rows]
     return result
 

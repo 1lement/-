@@ -8,7 +8,8 @@ from pathlib import Path
 
 try:
     from dotenv import load_dotenv
-    load_dotenv()
+    if os.getenv("BUNKER_PC_ISOLATED") != "1":
+        load_dotenv()
 except ImportError:
     pass
 
@@ -38,7 +39,7 @@ SHOW_STAFF_ONLINE: bool = _get("SHOW_STAFF_ONLINE", "1") == "1"
 
 # Пути
 ROOT: Path = Path(__file__).resolve().parents[1]
-DATA_DIR: Path = ROOT / "data"
+DATA_DIR: Path = (Path.cwd() if os.getenv("BUNKER_PC_ISOLATED") == "1" else ROOT) / "data"
 SERVERS_DIR: Path = DATA_DIR / "servers"
 VAULT_DIR: Path = DATA_DIR / "vault"
 BACKUPS_DIR: Path = DATA_DIR / "backups"

@@ -9,6 +9,23 @@ from cryptography.fernet import Fernet, InvalidToken
 tickets = {}
 root = Path("data/vault")
 runner = None
+# Only pc.py sets this in-process. HTTP headers and .env cannot enable it.
+pc_mode = None
+
+
+def origin(domain):
+    if pc_mode and domain == domain_name():
+        return "http://" + domain
+    return "https://" + domain
+
+
+@web.middleware
+async def loopback_only(request, handler):
+    if request.host != domain_name() or request.remote != "127.0.0.1":
+        raise web.HTTPForbidden()
+    if request.headers.get("Origin", origin(domain_name())) != origin(domain_name()):
+        raise web.HTTPForbidden()
+    return await handler(request)
 
 
 def path(gid):
@@ -51,6 +68,8 @@ failure = "Форма ещё не запущена. Повторите чере�
 
 
 def domain_name():
+    if pc_mode:
+        return "127.0.0.1:" + str(int(os.environ["PORT"]))
     raw = os.getenv("PUBLIC_DOMAIN", "").strip().lower()
     if not raw:
         raise ValueError("Нет PUBLIC_DOMAIN в окружении бота. В BotHost добавьте PUBLIC_DOMAIN со значением вашего домена и перезапустите бота.")
@@ -67,7 +86,7 @@ def issue(g, user, delegated=None):
     revoke(g.id)
     token = secrets.token_urlsafe(32)
     tickets[token] = (time.monotonic() + 300, g, user.id, g.owner_id, delegated)
-    return f"https://{domain}/connect/{token}"
+    return f"{origin(domain)}/connect/{token}"
 
 
 async def valid(key):
@@ -129,7 +148,7 @@ async def connect(request):
             f"<h2>{html.escape(g.name)}</h2>Сервер {g.id}. Введите только Steam Web API Key. Пароль Steam здесь не нужен."
             '<form method=post><input required name=key type=password autocomplete=off pattern="[a-fA-F0-9]{32}" placeholder="Steam Web API Key"><button>Проверить и подключить</button></form>'
         )
-    if request.headers.get("Origin") != "https://" + domain_name():
+    if request.headers.get("Origin") != origin(domain_name()):
         print("Steam Web • Origin отсутствует, скрыт или не совпадает с PUBLIC_DOMAIN")
         return page("<h2>Проверка адреса не пройдена</h2>Браузер скрыл адрес формы или он отличается от домена бота. Ключ не сохранён. Откройте новую ссылку из Discord в обычном браузере. Если ошибка повторится, сверьте PUBLIC_DOMAIN с доменом BotHost.", status=403)
     data = await request.post()
@@ -149,7 +168,7 @@ async def connect(request):
 
 async def start(host):
     global runner, failure
-    if runner:
+    if runner or pc_mode == "bot":
         return
     try:
         domain_name()
@@ -173,6 +192,8 @@ async def start(host):
     except Exception:
         logging.exception("История обновлений временно недоступна")
     app = web.Application(client_max_size=131072)
+    if pc_mode:
+        app.middlewares.append(loopback_only)
 
     async def openid(request):
         app = host.apps.get(int(request.match_info["gid"]))
@@ -193,7 +214,8 @@ async def start(host):
     try:
         await r.setup()
         socket = os.getenv("BUNKER_SOCKET")
-        site = web.UnixSite(r, socket) if socket else web.TCPSite(r, "0.0.0.0", port)
+        site = web.TCPSite(r, "127.0.0.1", port) if pc_mode else (
+            web.UnixSite(r, socket) if socket else web.TCPSite(r, "0.0.0.0", port))
         await site.start()
     except OSError as exc:
         await r.cleanup()

@@ -25,14 +25,14 @@ def maintenance(s):
 
 def guard(b, i, k):
     if k in ("full_setup", "wipe", "wipeconfirm") and (
-        not i.guild or i.user.id != i.guild.owner_id
+        not i.guild or (i.user.id != i.guild.owner_id and not ac.technician(b.s,i.user))
     ):
-        raise ValueError("Только владелец сервера. Проверьте должность у владельца.")
+        raise ValueError("Только владелец сервера или тех. администратор.")
     if (
         i.guild
         and str(i.user.id) in b.s.get("quarantine", {})
-        and i.user.id != i.guild.owner_id
-        and not ac.leader(i.user, b.s)
+        and (i.user.id != i.guild.owner_id and not ac.technician(b.s,i.user))
+        and not ac.privileged(b.s,i.user)
     ):
         raise ValueError(
             "Доступ приостановлен. Обратитесь к владельцу для проверки инцидента."
@@ -562,7 +562,7 @@ async def comms(b, i):
     async with radio_lock:
         if b.s.get("radio"):
             b.check(
-                ac.leader(i.user, b.s) or b.s["radio"]["actor"] == i.user.id,
+                ac.privileged(b.s,i.user) or b.s["radio"]["actor"] == i.user.id,
                 "Завершить может командир сессии или Лидер.",
             )
             await radio_off(b, g)
@@ -581,14 +581,14 @@ async def comms(b, i):
             {g.get_role(uid) for uid in ac.external_ids(b.s)}
             | set(ow)
             | {g.default_role, i.user, g.me}
-            | {g.get_role(b.s["roles"].get(key, 0)) for key in l.staff}
+            | {g.get_role(rid) for rid in ac.all_ids(b.s,l.staff)}
         )
         for target in targets:
             if not target:
                 continue
             if isinstance(target, d.Role):
                 speak = target.id in set(
-                    [b.s["roles"].get(k) for k in l.staff]
+                    ac.all_ids(b.s,l.staff)
                 ) | ac.external_ids(b.s)
             else:
                 speak = target == g.me or ac.level(b.s, target) >= 2
@@ -618,7 +618,7 @@ async def voice(b, m, before, after):
         and m.guild.id == b.s["guild"]
         and getattr(before.channel, "id", 0) == session["cid"]
         and before.channel != after.channel
-        and (session["actor"] == m.id or ac.leader(m, b.s))
+        and (session["actor"] == m.id or ac.privileged(b.s,m))
     ):
         async with radio_lock:
             if b.s.get("radio") is session:
@@ -674,7 +674,7 @@ async def security(b, entry):
             for r in actor.roles:
                 if (
                     r.id
-                    in set([b.s["roles"].get(n) for n in l.staff])
+                    in ac.all_ids(b.s,l.staff)
                     | ac.external_ids(b.s)
                     and r.is_assignable()
                 ):
@@ -719,7 +719,7 @@ async def watch(b, g):
             n
             for group, items in h.index().items()
             for n in items
-            if n != "мейн" and s[group].get(n) and not h.get(g, group, s[group][n])
+            if n not in ("мейн","обновления") and s[group].get(n) and not h.get(g, group, s[group][n])
         ]
         if lost and not setup_lock.locked():
             async with setup_lock:
@@ -740,7 +740,8 @@ async def watch(b, g):
                     )
                 finally:
                     b.busy = False
-    for z in b.mod74.cases(s).values():
+    from bunker_installation import active
+    for z in b.mod74.cases(s).values() if active(s,"moderation") else ():
         if z.get("strip9") and z["active"] and z["end"] > now:
             m = g.get_member(int(z["uid"]))
             if (
@@ -757,7 +758,7 @@ async def watch(b, g):
         b.db.user(u).setdefault("since9", now)
     current = dt.datetime.now(b.MSK)
     week = current.strftime("%G-%V")
-    c = b.chan(g, "аналитика")
+    c = b.chan(g,"аналитика") if active(s,"progress") else None
     if (
         current.weekday() == 0
         and current.hour >= 12
@@ -770,7 +771,7 @@ async def watch(b, g):
             view=b.buttons(*btn) if btn else None,
         )
         s["report9"] = week
-    for key, e in s["events"].items():
+    for key, e in s["events"].items() if active(s,"events") and ac.enabled(s,"events") else ():
         if (
             not e["closed"]
             and e.get("mid")
@@ -832,14 +833,20 @@ def register(b):
             b.community.guard(b, i, name)
             rule = getattr(b, "config", {}).get("commands", {}).get(name, {})
             required = rule.get("access", "GUEST")
-            if required == "OWNER" and i.user.id != i.guild.owner_id:
+            action = {"raid-alert":"alarm","factory_reset":"wipe","staff_roles":"extroles",
+                      "unblacklist":"unblack9","Открыть досье":"Открыть_досье"}.get(name,name)
+            override = ac.decision(b.s,i.user,action)
+            if override is False:
+                raise ValueError("Это действие закрыто матрицей полномочий.")
+            if required == "OWNER" and (i.user.id != i.guild.owner_id and not ac.technician(b.s,i.user)):
                 raise ValueError(
-                    "Команда только для владельца сервера. Обратитесь к владельцу."
+                    "Команда доступна владельцу сервера или тех. администратору."
                 )
             if (
                 ac.level(b.s, i.user)
                 < ["GUEST", "MEMBER", "OFFICER", "LEADER", "OWNER"].index(required)
-                and i.user.id != i.guild.owner_id
+                and not (override and required in ("MEMBER","OFFICER"))
+                and (i.user.id != i.guild.owner_id and not ac.technician(b.s,i.user))
                 and not (
                     ac.raid_lead(b.s, i.user) and name in ("raid-alert", "comms_lock")
                 )

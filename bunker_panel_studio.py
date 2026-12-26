@@ -8,6 +8,7 @@ from aiohttp import web
 from PIL import Image, ImageOps
 import bunker_access as access
 import bunker_config as config
+from bunker_roles import admin
 
 PANELS = {
     'управление': ('Командный центр', ['alarm','review','support.queue','support.stats.7','guides','formats','comms_lock','activity','newcup','cups','evarchive','admin8','exempt','mark','guests','desk','lookup','refresh']),
@@ -80,8 +81,8 @@ def apply_style(card,buttons,style):
 
 
 async def handle(b,g,uid,data):
-    if g.owner_id!=uid or access.plan(g.id)['name']!='Pro':
-        raise web.HTTPForbidden(text='Расширенный редактор доступен владельцу BUNKER Pro.')
+    if not admin(b,g,uid) or access.plan(g.id)['name']!='Pro':
+        raise web.HTTPForbidden(text='Расширенный редактор доступен владельцу и тех. администратору BUNKER Pro.')
     s=b.s;op=data.get('op','read')
     values=s.get('panel_studio',{});history=s.get('panel_studio_previous',{})
     if op!='read':
@@ -95,7 +96,7 @@ async def handle(b,g,uid,data):
             import asyncio
             # Image decompression is bounded and moved off the Discord event loop.
             new=await asyncio.to_thread(validate,data.get('value'),key,old)
-            if data.get('rev')!=s.get('rev8',0) or b.busy or b.lock.locked() or 'rebuild' in s or not access.allowed(g.id) or g.owner_id!=uid or access.plan(g.id)['name']!='Pro':
+            if data.get('rev')!=s.get('rev8',0) or b.busy or b.lock.locked() or 'rebuild' in s or not access.allowed(g.id) or not admin(b,g,uid) or access.plan(g.id)['name']!='Pro':
                 raise web.HTTPConflict()
             values[key]=new
         elif op=='reset':values.pop(key,None)

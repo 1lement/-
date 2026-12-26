@@ -57,6 +57,9 @@ def candidates(g, s):
             if old and get(g, group, old):
                 continue
             if group == "roles":
+                if s.get("role_links",{}).get(name) or name in s.get("role_attention",[]):
+                    issues.append(name + " (выберите роль выдачи вручную)")
+                    continue
                 matches = [
                     r
                     for r in g.roles
@@ -93,6 +96,9 @@ def candidates(g, s):
                     and c.category_id
                     and c.category_id == cats.get(parent)
                 ]
+            if group=="roles":
+                used=ac.all_ids(s,set(s.get("role_links",{}))) | ac.external_ids(s)
+                matches=[candidate for candidate in matches if candidate.id not in used]
             if len(matches) == 1 and matches[0].id not in s[group].values():
                 obj = matches[0]
                 changes.append((group, name, obj.id))
@@ -139,6 +145,11 @@ def inspect(b, g):
     msg = ac.binding(s, g)
     test("Привязка сервера", not msg, msg)
     if not msg:
+        for key in s.get("role_attention",[]):
+            out.append("⚠️ Удалена привязка · "+l.display.get(key,key)+" · проверьте роль для выдачи")
+        for rid in s.get("missing_role_ids",[]):
+            out.append("⚠️ Роль не найдена · "+str(rid))
+        out.extend("⚠️ "+warning for warning in s.get("access_warnings",[])[:10])
         for group, label in [
             ("roles", "Роли"),
             ("cats", "Категории"),

@@ -1,4 +1,6 @@
+import bunker_setup
 import bunker_studio as studio
+from bunker_roles import manages
 import bunker_config as config_api
 import bunker_releases, bunker_guard
 import bunker_access as access
@@ -19,20 +21,20 @@ cookie = "__Host-bunker"
 headers = {"Cache-Control":"no-store", "Referrer-Policy":"no-referrer",
            "Content-Security-Policy":"default-src 'self'; img-src 'self' https://cdn.discordapp.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"}
 
-BUILD_ID = "basic-20261226"
+BUILD_ID = "setup04-20261226"
 # The checked hashes identify the UI files in the release independently of caches.
 UI_SHA256 = {
-    "index.html": "7cd159d6c97c055317d72dfe02bd20806c0a04b5b371fcc81c599ae9bfb8bfc2",
+    "index.html": "77e764619e2f481ab93195f3296842cc43eba1c6b9b648937582ea5a47e66c24",
     "style.css": "0323d3ece74947cd94326713e0b7b9b219f63aa56f7d82f2dd7c0ba9b961bb70",
     "deck.css": "f999a599d381fcad8bc29adaa1a839e3ae84f9fee6e12aa9ca98da2bdd879fbb",
     "studio.css": "00609d56517d26d541d6537ea466bb2167ec081a31d93ec681f4ecde0fd48241",
-    "app.js": "bf9b13d589bce0f8d917ca7508cb86ef006d250b16ddd515c5eafe3664a00eb3",
+    "app.js": "5ae756dae52c099b7e6ad6102de211877eb7b46a2c0e3dba60730a1e3210b388",
     "account.js": "d5226b8afb1fafd04fb1c47bdfee7e432cafe19d6220b82c868c61c841a2c76e",
-    "member.js": "76fd9548fcbc6d6692c17184dc9dad4464e6eb18cbd633ed5af7e690e83f8bd1",
+    "member.js": "9d7548e9bb11430201a498b386352ab53558194da3edc221a760b20bd1378eae",
     "hub.js": "fa05c80f8faed9a49b9f7816e651bbd7c318e7e90d5895ad21b676940be41f6f",
-    "dashboard.js": "e9897e81b91a7e8c08b49b7a8f4a4d00e5a67eedb6fac50473c0934ffeff4bcc",
+    "dashboard.js": "c723d1893587516bbd2697efaaf431d2feacece988619a92dc4c55b315184dd0",
     "manual.js": "bc01b33482e7d8c2726cb008849b16e27d00903e7456047fa52bfd42fcb3cb90",
-    "command.js": "835a1af87a87ed86b6c1410f5c19277992761a884983a1d1988d5782d7f685cf",
+    "command.js": "eca1aa1a31f13c282e01d82c248e4b8b2b08e8a7d906fb52e8779276e6f708b3",
     "studio.js": "c023f6d7d4a8934c9fa06a72154cc645cbe977b80eabc9dff9148b1a8aa8174c",
     "bunker.webmanifest": "b0b092f4e3460ed819fcd2d4f9221c03fa0a3870ed1595853f186bde41a1ac38",
     "field-hero.png": "74874a6cc50be2afdf3cf94ada884579cdbb7548b0802626d1c25333b3786793",
@@ -44,15 +46,15 @@ UI_SHA256 = {
     "latin.woff2": "f052ee44c3728dfd23aba8a4567150bc314d23903026fbb6ad089422c2df56af",
     "font.ttf": "bc0abcc660bd8b7ad3000ecb2898a27c58a29a50f7ec81652fa12e75148d09df",
     "flow.css": "1c968a9b4bb0d6ea2e53869c58b2bd411212e12b707b89b53162aea0a36a10b2",
-    "settings.js": "d5549cad24b892ed3defdce39859b5c198731bea15202f745842d7d76a74c728",
+    "settings.js": "00a5950fb6970ba8e07107e9b2cb05d7616319555d4f293d8d77408476f98051",
     "discord-controls.js": "92e74a8920e2ae2fb7a4fa1cb583fbdf2c33b5f44d249f3511ae065b53d17582",
     "motion.js": "339fa411a5d86859220cc4348980c5f2b4f8af3fde99ac7aa30aeb77a5d99b80",
-    "demo-flow.js": "ddd0e875702866c5397523ef75bb793313daa843acf508034206c6555502bacb",
+    "demo-flow.js": "08c18e2ea1e3f80f2ae57db03823e86acc907932df510b5015300c748aad017b",
     "recruit-open.gif": "f46d15cb2f38d4b1695c4ca4a7da97fb555f1d3dff040e7fa9d0649dd25b4063",
     "recruit-closed.gif": "6086629a6106610b0f4aa81daf83eb71d0a8481acc1ef4aad9dcb3d3a3b33be8",
     "immersive.css": "9562143f17fe239f5b3e40f7b78a00deb074890aa50b615e2135b64f35911714",
     "immersive.js": "693227d7cb040f0c51af5f3b1ce4e858d21d52304863d284c9fd51438ba7d23f",
-    "sw.js": "4893fb4b03b143ebcfaa8f5e63408f279246d1f297a0ff803871828becd397d5",
+    "sw.js": "b91670911a2454bc0e2a344e4b927bc18dc67bdb65a1669e594f9a6f0aad485f",
     "network.js": "d3116acb0927275c9e8b87c82804f3026c7b65c1c1f7ccd6153bde8776e793b8",
     "brand-banner.webp": "cd916de236711e2e64f871296c77ac040b462ca78067cf94419ffeb7cd06132e",
     "brand-avatar.webp": "9d43cc869a9ac7126ee5a6941bc1c0735c4b8d1385c4db4276694a3300474430",
@@ -103,22 +105,9 @@ UI_SHA256 = {
 async def cleanup_disabled_module(bot, guild, module):
     """Remove BUNKER panel messages for a disabled module, never Discord objects."""
     from bunker_installation import CHANNELS
-    names = CHANNELS.get(module, set())
-    panels = bot.s.get("panels", {})
-    changed = False
-    for name in names:
-        panel = panels.get(name)
-        channel = guild.get_channel(bot.s.get("channels", {}).get(name, 0))
-        if panel and channel:
-            try:
-                await channel.get_partial_message(panel.get("id", panel) if isinstance(panel, dict) else panel).delete()
-            except Exception:
-                pass
-        if name in panels:
-            panels.pop(name, None)
-            changed = True
-    if changed:
-        bot.db.save()
+    for name in CHANNELS.get(module,()):
+        if name!="управление" and name in bot._panel_keys:
+            await bot.deactivate_panel(guild,name)
 
 async def provision_enabled_module(bot, guild, module):
     """Create only the selected module structure after its roles are bound."""
@@ -127,13 +116,12 @@ async def provision_enabled_module(bot, guild, module):
     if not section:
         return
     import bunker_installation as installer
-    from core import health
+    health = bot.health8
     check = lambda group, uid: health.get(guild, group, uid)
     if bot.s.get("web_first") and not installer.configured(bot.s, check, section):
-        raise web.HTTPBadRequest(text=f"Сначала привяжите существующие роли и каналы для модуля «{ac.modules.get(module,module)}».")
+        raise web.HTTPBadRequest(text=f"Сначала привяжите существующие роли и каналы для модуля «{bot.access8.modules.get(module,module)}».")
     selected = set(bot.s.get("installation_sections", ())) | {section}
-    from core import layout
-    await layout.setup(guild, bot.db, selected=selected)
+    await bot.setup(guild, bot.db, selected=selected)
     bot.s["installation_sections"] = sorted(selected)
     bot.s["installation_disabled"] = sorted(disabled_modules(selected))
     bot.s["ready"] = True
@@ -182,14 +170,19 @@ def prune():
                 del store[key]
 
 
-def issue(g, domain):
+def issue(g, domain, uid=None):
     prune()
     key = secrets.token_urlsafe(32)
-    links[g.id] = (time.monotonic()+300, g, g.owner_id, key)
-    return f"https://{domain}/panel#{g.id}.{key}"
+    links[g.id] = (time.monotonic()+300, g, g.owner_id if uid is None else uid, key)
+    from portal import origin
+    return f"{origin(domain)}/panel#{g.id}.{key}"
 
 
 def mount(app, host, domain):
+    from portal import origin
+    expected_origin = origin(domain)
+    secure = expected_origin.startswith("https://")
+    cookie = "__Host-bunker" if secure else "bunker-pc"
     accounts.mount(app,domain,sessions,cookie,headers)
     async def build(request):
         return web.json_response(build_info(), headers=headers)
@@ -229,7 +222,7 @@ def mount(app, host, domain):
             if account:
                 result.update(uid=str(uid),name=account["name"],avatar=account.get("avatar"),
                               developer=access.dev()==str(uid),oauth=True)
-            elif g and g.owner_id==uid and access.allowed(g.id):
+            elif g and manages(host,g,uid) and access.allowed(g.id):
                 result.update(uid=str(uid),name=getattr(getattr(g,"owner",None),"display_name","Владелец"),oauth=False)
         return web.json_response(result,headers=headers)
     async def contact(request):
@@ -263,13 +256,14 @@ def mount(app, host, domain):
         return web.FileResponse(assets/name, headers=headers)
 
     async def api(request):
+        data = {}
         prune()
         accounts.cleanup(sessions)
         action = request.match_info["action"]
         sid = request.cookies.get(cookie, "")
         bunker_guard.limit(request,sid if sid in sessions else None)
         if request.method == "POST":
-            if request.headers.get("Origin") != "https://"+domain or request.content_type != "application/json":
+            if request.headers.get("Origin") != expected_origin or request.content_type != "application/json":
                 raise web.HTTPForbidden()
             try:
                 data = await request.json()
@@ -287,7 +281,7 @@ def mount(app, host, domain):
             access.forget(sid)
             sessions.pop(sid, None)
             resp = web.json_response({}, headers=headers)
-            resp.set_cookie(cookie,"",secure=True,httponly=True,max_age=0,path="/")
+            resp.set_cookie(cookie,"",secure=secure,httponly=True,max_age=0,path="/")
             return resp
         if action == "login":
             gid, _, key = str(data.get("token","")).partition(".")
@@ -295,14 +289,14 @@ def mount(app, host, domain):
             if not row or not key.isascii() or not secrets.compare_digest(key,row[3]):
                 raise web.HTTPUnauthorized()
             _, g, uid, _ = links.pop(int(gid))
-            if g.owner_id != uid or not access.allowed(g.id):
+            if not manages(host,g,uid) or not access.allowed(g.id):
                 raise web.HTTPForbidden()
             access.forget(sid)
             sessions.pop(sid,None)
             sid = secrets.token_urlsafe(32)
             sessions[sid] = (time.monotonic()+1800,g,uid)
             resp = web.json_response({},headers=headers)
-            resp.set_cookie(cookie,sid,secure=True,httponly=True,samesite="Strict",path="/",max_age=1800)
+            resp.set_cookie(cookie,sid,secure=secure,httponly=True,samesite="Strict",path="/",max_age=1800)
             return resp
         if action=="clan":
             return web.json_response(studio.public(host,data.get("key")),headers=headers)
@@ -320,7 +314,8 @@ def mount(app, host, domain):
             profile=access.clan_profile_get(gid)
             row=sessions.get(sid)
             selected=host.get_guild(int(gid))
-            owner=bool(row and selected and selected.owner_id==row[2])
+            owner=bool(row and selected and (row[1] is selected or sid in accounts.accounts)
+                       and access.allowed(gid) and manages(host,selected,row[2]))
             developer=bool(row and sid in accounts.accounts and access.dev()==str(row[2]))
             if not profile and owner and access.allowed(gid):
                 access.clan_auto_add(host,gid,selected.name)
@@ -340,6 +335,12 @@ def mount(app, host, domain):
             raise web.HTTPUnauthorized()
         expiry, g, uid = sessions[sid]
         account=accounts.accounts.get(sid)
+        if not account and g:
+            if not manages(host,g,uid) or not access.allowed(g.id):
+                sessions.pop(sid,None)
+                raise web.HTTPForbidden()
+            if data.get("gid") is not None and str(g.id)!=data["gid"]:
+                raise web.HTTPConflict()
         if action in ('player-ad','wipe-ready','system-health','player-moderate','analytics-export'):
             import bunker_network
             if not account:
@@ -351,7 +352,7 @@ def mount(app, host, domain):
                 gid=access.field(data,'gid',20)
                 if not re.fullmatch(r'[0-9]{15,20}',gid):raise web.HTTPBadRequest()
                 selected=host.get_guild(int(gid));target=host.apps.get(int(gid))
-                if not selected or not target or selected.owner_id!=uid or not access.allowed(gid) or access.plan(gid)['name']!='Pro':
+                if not selected or not target or not manages(host,selected,uid) or not access.allowed(gid) or access.plan(gid)['name']!='Pro':
                     raise web.HTTPForbidden()
                 overview=accounts.overview(target,selected)
                 result=dict(days=overview['days'])
@@ -373,7 +374,7 @@ def mount(app, host, domain):
             key=data.get("gid")
             if account:
                 if not any(str(n)==key for n,_,_ in account["guilds"]):raise web.HTTPForbidden()
-            elif not g or g.owner_id!=uid or str(g.id)!=key or host.get_guild(g.id) is not g:
+            elif not g or not manages(host,g,uid) or str(g.id)!=key or host.get_guild(g.id) is not g:
                 raise web.HTTPForbidden()
             selected=host.get_guild(int(key))
             target=host.apps.get(int(key))
@@ -440,7 +441,7 @@ def mount(app, host, domain):
                 if not gid or not re.fullmatch(r"[0-9]{15,20}",str(gid)):
                     raise web.HTTPBadRequest(text="Неверный ID сервера.")
                 g=host.get_guild(int(gid))
-                if not g or g.owner_id!=uid or not access.allowed(g.id):
+                if not g or not manages(host,g,uid) or not access.allowed(g.id):
                     raise web.HTTPForbidden()
                 return web.json_response(access.clan_profile_save(str(gid),str(uid),data,host),headers=headers)
             raise web.HTTPBadRequest(text="Неверная операция.")
@@ -451,12 +452,12 @@ def mount(app, host, domain):
             message=data.get("message","")
             return web.json_response(await access.clan_apply(host,clan_gid,str(uid),account.get("name",""),message),headers=headers)
         if action=="clan-applications":
-            if not account and not (g and g.owner_id==uid):
+            if not account and not (g and manages(host,g,uid)):
                 raise web.HTTPUnauthorized()
             clan_gid=data.get("clan_gid")
             return web.json_response(access.clan_applications_list(clan_gid,str(uid),host),headers=headers)
         if action=="clan-decide":
-            if not account and not (g and g.owner_id==uid):
+            if not account and not (g and manages(host,g,uid)):
                 raise web.HTTPUnauthorized()
             app_id=data.get("id")
             status=data.get("status")
@@ -471,7 +472,7 @@ def mount(app, host, domain):
             if not gid or not re.fullmatch(r"[0-9]{15,20}",str(gid)):
                 raise web.HTTPBadRequest(text="Неверный ID сервера.")
             g=host.get_guild(int(gid))
-            if not g or g.owner_id!=uid:
+            if not g or not manages(host,g,uid) or not access.allowed(g.id):
                 raise web.HTTPForbidden()
             return web.json_response(access.clan_auto_add(host,gid,g.name,member_count),headers=headers)
         if action=="clan-top-all":
@@ -486,7 +487,7 @@ def mount(app, host, domain):
             if not gid or not re.fullmatch(r"[0-9]{15,20}",str(gid)):
                 raise web.HTTPBadRequest(text="Неверный ID сервера.")
             g=host.get_guild(int(gid))
-            if not g or g.owner_id!=uid:
+            if not g or not manages(host,g,uid) or not access.allowed(g.id):
                 raise web.HTTPForbidden()
             profile=access.clan_sync_profile(host,str(gid))
             return web.json_response(profile or {"ok":True},headers=headers)
@@ -503,7 +504,7 @@ def mount(app, host, domain):
             if not access.allowed(int(gid)) or not selected or not target or not selected.get_member(uid):
                 raise web.HTTPForbidden()
             if action=="choose":
-                if selected.owner_id!=uid:
+                if not manages(host,selected,uid):
                     raise web.HTTPForbidden()
                 sessions[sid]=(expiry,selected,uid)
                 return web.json_response({},headers=headers)
@@ -528,11 +529,13 @@ def mount(app, host, domain):
         if not access.allowed(g.id):
             raise web.HTTPForbidden()
         b = host.apps.get(g.id)
-        if not b or g.owner_id != uid or getattr(b,"bot",None) and b.bot.get_guild(g.id) is not g:
+        if not b or not manages(host,g,uid) or getattr(b,"bot",None) and b.bot.get_guild(g.id) is not g:
             sessions.pop(sid,None)
             raise web.HTTPForbidden()
         s, ac = b.s, b.access8
         rev = s.get("rev8",0)
+        if action=='installation':
+            return web.json_response(await bunker_setup.handle(b,g,uid,data),headers=headers)
         if action=='panel-style':
             import bunker_panel_studio
             return web.json_response(await bunker_panel_studio.handle(b,g,uid,data),headers=headers)
@@ -572,9 +575,10 @@ def mount(app, host, domain):
         if action=="overview":
             return web.json_response(accounts.overview(b,g),headers=headers)
         if action=="steam":
-            if not g.owner or g.owner.id != uid:
+            actor=g.get_member(uid)
+            if not actor or not manages(host,g,uid):
                 raise web.HTTPConflict()
-            return web.json_response(dict(url=portal.issue(g,g.owner)),headers=headers)
+            return web.json_response(dict(url=portal.issue(g,actor,lambda: manages(host,g,uid))),headers=headers)
         if action in ("toggle","save","diagnostics"):
             if data.get("rev") != rev or getattr(b,"busy",False) or "rebuild" in s or (getattr(b,"lock",None) and b.lock.locked()):
                 raise web.HTTPConflict()
@@ -597,8 +601,13 @@ def mount(app, host, domain):
                 else:
                     patch = config_api.changes(b,g,data)
                     label = data["group"]
+            if s.get('wizard04') and 'disabled8' in patch and patch['disabled8']!=s.get('disabled8',{}):
+                raise web.HTTPBadRequest(text="Используйте мастер установки.")
             before_modules = {k: ac.enabled(s,k) for k in ac.modules}
             config_api.commit(b,g,uid,patch,label)
+            if {"roles","action_roles"} & patch.keys():
+                import bunker_roles
+                bunker_roles.refresh(b,g)
             for module, enabled in before_modules.items():
                 if enabled and not ac.enabled(s,module):
                     await cleanup_disabled_module(b, g, module)
@@ -608,7 +617,7 @@ def mount(app, host, domain):
             raise web.HTTPNotFound()
         return web.json_response(dict(gid=str(g.id),oauth=bool(account),guild=g.name, members=g.member_count,rev=s.get("rev8",0),plan=access.plan(g.id)['name'],
             icon=str(g.icon.url) if getattr(g,"icon",None) else None,
-            steam=bool(portal.read(g.id)), **config_api.snapshot(b,g), modules=[[k,v,bool(ac.enabled(s,k))] for k,v in ac.modules.items()]),headers=headers)
+            wizard=bunker_setup.describe(b,g),steam=bool(portal.read(g.id)), **config_api.snapshot(b,g), modules=[[k,v,bool(ac.enabled(s,k))] for k,v in ac.modules.items()]),headers=headers)
 
     for path in ("/","/team","/clan","/ideas","/demo","/docs","/inbox","/about","/developer","/account","/panel","/servers","/status","/updates","/ui/{asset}","/clan-top","/clan-profile","/clan-apply","/apply-bot","/players","/rust-tools"):
         app.router.add_get(path,static)
@@ -622,4 +631,5 @@ def mount(app, host, domain):
     app.router.add_post("/api/{action:clan-profile|clan-top|clan-apply|clan-applications|clan-decide}",api)
     app.router.add_post("/api/{action:clan-auto-add|clan-top-active|clan-top-all|clan-set-online}",api)
     app.router.add_post("/api/{action:players|player-ad|wipe-ready|system-health|player-moderate|analytics-export}",api)
+    app.router.add_post('/api/{action:installation}',api)
     app.router.add_post('/api/{action:panel-style}',api)

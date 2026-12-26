@@ -3,6 +3,7 @@ import os
 import re
 from aiohttp import web
 import bunker_access as licenses
+from bunker_roles import admin
 from bunker_config import require
 
 
@@ -29,11 +30,11 @@ def scope(host, account, bound, uid, data):
     if not g or not b or not licenses.allowed(gid):
         raise web.HTTPForbidden()
     if not account:
-        if g is not bound or g.owner_id != uid:
+        if g is not bound or not admin(b,g,uid):
             raise web.HTTPForbidden()
     elif not superuser(uid) and not any(int(n) == gid for n, _, _ in account["guilds"]):
         raise web.HTTPForbidden()
-    if not manager(g, uid):
+    if not admin(b,g,uid) and not manager(g, uid):
         raise web.HTTPForbidden()
     if g.unavailable or not g.me or b.bot.get_guild(gid) is not g:
         raise web.HTTPServiceUnavailable()
@@ -51,7 +52,7 @@ class Context:
 
     @property
     def owner(self):
-        return self.uid == self.g.owner_id or superuser(self.uid)
+        return admin(self.b,self.g,self.uid) or superuser(self.uid)
 
     def can(self, perm, ch=None):
         def has(m):

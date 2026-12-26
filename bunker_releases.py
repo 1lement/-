@@ -183,29 +183,16 @@ async def deliver(b,g,rows):
     cat=g.get_channel(s["cats"].get("ШТАБ",0))
     if not cat or cat.type!=d.ChannelType.category:
         return
-    layout=b.console8.layout
+    if "updates" not in s.get("installation_sections", ()): return
     cid=s["channels"].get(KEY)
     channel=g.get_channel(cid) if cid else None
     if cid and channel is None:
         return
-    if not channel:
-        matches=[c for c in cat.text_channels if c.name.split("・")[-1]==KEY]
-        if len(matches)>1:
-            return
-        if matches:
-            channel=matches[0]
-        else:
-            channel=await b.dispatch.send(g.create_text_channel,layout.channel_name(KEY),category=cat,
-                overwrites=layout.channel_permissions(g,s,"ШТАБ",KEY,False),
-                reason="BUNKER • уведомления о новых выпусках")
+    if not channel: return
     if (channel.category_id!=cat.id or channel.type!=d.ChannelType.text or
         not b.journal.private(channel) or any(k!=KEY and v==channel.id for k,v in s["channels"].items())):
         logging.warning("Проверьте закрытый канал обновлений Штаба на сервере %s",g.id)
         return
-    if not cid:
-        s["channels"][KEY]=channel.id
-        s["rev8"]=s.get("rev8",0)+1
-        b.db.save()
     perms=channel.permissions_for(g.me)
     if not (perms.send_messages and perms.read_message_history and perms.embed_links):
         return

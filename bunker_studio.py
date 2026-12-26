@@ -3,19 +3,27 @@ import asyncio, time, logging, secrets, shutil
 from pathlib import Path
 from aiohttp import web
 import bunker_access as access
+from bunker_roles import admin, decision, WEB_SCOPES
 from bunker_config import require, string, number, commit
 
-SCOPES=('map','people','analytics','interviews','leave')
+SCOPES=WEB_SCOPES
 MANAGE=('copies','rights','public','rules','history')
 def grants(b,g,uid):
     m=g.get_member(uid)
     if not m or m.bot:
         return set()
-    if uid==g.owner_id:
+    if admin(b,g,uid):
         return set(SCOPES+MANAGE)
     acl=b.s.get('acl57',{})
     ids=['u'+str(uid)]+['r'+str(r.id) for r in m.roles if r.id!=g.id]
-    return {k for i in ids for k in acl.get(i,[]) if k in SCOPES}
+    effective={k for i in ids for k in acl.get(i,[]) if k in SCOPES}
+    for key in SCOPES:
+        override=decision(b.s,m,"web."+key)
+        if override is True:
+            effective.add(key)
+        elif override is False:
+            effective.discard(key)
+    return effective
 
 def board():
     db=access.db()

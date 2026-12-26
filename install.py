@@ -112,7 +112,7 @@ async def reconcile(b, g):
             else base
         )
         for name in [None] + items.split():
-            if name == "мейн":
+            if name in ("мейн","обновления"):
                 continue
             c = channel(g, s, name) if name else cat
             if not c:

@@ -26,7 +26,8 @@ def frontend(socket, domain):
         url = URL('http://localhost'+request.rel_url.raw_path_qs, encoded=True)
         try:
             async with client.request(request.method, url, data=await request.read(),
-                                      headers=headers, allow_redirects=False) as upstream:
+                                      headers=headers, allow_redirects=False,
+                                      timeout=aiohttp.ClientTimeout(total=300 if request.path=="/api/installation" else 70)) as upstream:
                 response = web.Response(status=upstream.status,body=await upstream.read())
                 for k,v in upstream.headers.items():
                     if k.lower() in ('set-cookie','location','content-type','cache-control',

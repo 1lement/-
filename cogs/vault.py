@@ -49,13 +49,12 @@ def status(s, gid):
 
 
 def roles(s):
-    return list(dict.fromkeys([s["roles"].get(k) for k in
-        ("Основа","Рейд-лидер","Офицер",access.TECH,"Заместитель","Куратор","Модератор","Командир")
-        if s["roles"].get(k)] + list(s.get("external_roles", []))))
+    return sorted(access.all_ids(s,("Основа","Рейд-лидер","Офицер",access.TECH,"Заместитель",
+                  "Куратор","Модератор","Командир")) | set(s.get("external_roles", [])))
 
 
 def allowed(s, user):
-    if access.leader(user, s):
+    if access.privileged(s,user):
         return True
     if access.level(s,user) < 1 or access.trial(s,user):
         return False
@@ -111,7 +110,7 @@ async def route(b, i, args, x, confirmed):
     op = args[0] if args else "get"
     if op=="hide":
         return await window.respond(i, "Коды скрыты.", ephemeral=True)
-    leader = access.leader(u, s)
+    leader = access.privileged(s,u)
     if op != "get" and not leader:
         raise ValueError("Управление сейфом доступно Лидеру и владельцу сервера. Для просмотра нажмите «Получить коды».")
     if not allowed(s,u):
@@ -128,7 +127,7 @@ async def route(b, i, args, x, confirmed):
     await window.defer(i)
     b.check(not b.busy and str(s.get("safe_rev",0)) == rev and s.get("guild")==g.id,
             "Сейф изменился. Откройте его заново.")
-    b.check(allowed(s,u) and (op=="get" or access.leader(u,s)),
+    b.check(allowed(s,u) and (op=="get" or access.privileged(s,u)),
             "Права изменились. Проверьте роль у Лидера.")
 
     async def show(text, view=None):
@@ -139,7 +138,7 @@ async def route(b, i, args, x, confirmed):
         return b.buttons(*(f"vault9.{key}.{rev}|{label}" for key,label in items))
 
     if op=="get":
-        if not access.leader(u,s):
+        if not access.privileged(s,u):
             policy=s.get("object_access",{})
             now=int(time.time())
             rows={key:row for key,row in rows.items() if key not in policy or

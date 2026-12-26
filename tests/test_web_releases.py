@@ -49,6 +49,11 @@ async def guild(gid,first,third):
     s=dict(ready=True,guild=gid,cats={'ШТАБ':2},channels={})
     b=N(s=s,busy=False,db=N(save=lambda:None),journal=N(private=lambda x:True),dispatch=N(send=dispatch),
         console8=N(layout=N(channel_name=lambda key:'📣・'+key,channel_permissions=lambda *x:{})))
+    assert not messages and not cat.text_channels
+    s["installation_sections"]=["updates"]
+    s["channels"][r.KEY]=c.id
+    cat.text_channels.append(c)
+    await r.deliver(b,g,first)
     await r.deliver(b,g,first)
     await r.deliver(b,g,first)
     assert len(messages)==1 and len(cat.text_channels)==1

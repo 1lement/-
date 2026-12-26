@@ -24,7 +24,12 @@ async def run():
         import nacl, davey, miniaudio
         import yt_dlp, yt_dlp_ejs, subprocess
 
-        for exe in (b.music.ffmpeg(), "tools/node.exe"):
+        import shutil
+        node = "tools/node.exe" if Path("tools/node.exe").is_file() else shutil.which("node")
+        for exe in (b.music.ffmpeg(), node):
+            if not exe:
+                print("SKIP • Node.js не установлен, часть музыкальных источников недоступна")
+                continue
             subprocess.run(
                 [exe, "-version" if "ffmpeg" in exe else "--version"],
                 check=True,

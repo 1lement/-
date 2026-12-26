@@ -59,7 +59,7 @@ gate = asyncio.Lock()
 
 
 def rank(s, m):
-    if access8.leader(m, s):
+    if access8.privileged(s,m):
         return 6
     if access8.external(s, m):
         return 5
@@ -67,7 +67,7 @@ def rank(s, m):
         [
             6 - n
             for n, k in enumerate(staff)
-            if any(r.id == s["roles"].get(k) for r in m.roles)
+            if access8.matches(s,m,[k])
         ]
         + [0]
     )
@@ -81,9 +81,9 @@ def allowed(s, m, k, target=None):
         or rank(s, m) < s.get("modrights", {}).get(k, limits.get(k, 1))
     ):
         return False
-    if k in ("xp", "scrap", "bp") and not access8.leader(m, s):
+    if k in ("xp", "scrap", "bp") and not access8.privileged(s,m):
         return False
-    if target and access8.level(s, target) >= 2 and not access8.leader(m, s):
+    if target and access8.level(s, target) >= 2 and not access8.privileged(s,m):
         return False
     if target and k != "note":
         if (
@@ -93,7 +93,7 @@ def allowed(s, m, k, target=None):
         ):
             return False
         if target.top_role >= g.me.top_role or (
-            not access8.leader(m, s) and m.top_role <= target.top_role
+            not access8.privileged(s,m) and m.top_role <= target.top_role
         ):
             return False
     return True

@@ -64,7 +64,7 @@ async def run():
         assert s['channels']['мейн'] != main.id
         assert s['cats']['УВЕДОМЛЕНИЯ']==category.id
         assert set(s['channels'])=={'мейн','сборы'}
-        assert not next(x[1]['permissions'] for x in creations if x[0]=='role' and x[1]['name']==layout.title_role('Лидер')).administrator
+        assert not any(x[0]=='role' for x in creations)
         n=len(creations)
         await layout.setup(g,db,selected={'events'})
         assert len(creations)==n

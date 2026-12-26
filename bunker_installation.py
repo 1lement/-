@@ -10,12 +10,22 @@ CREATE_PERMISSIONS = ('manage_roles','manage_channels','view_channel','send_mess
     'priority_speaker','mention_everyone','create_instant_invite','embed_links')
 
 
-def missing_creation_permissions(permissions):
+def missing_creation_permissions(permissions, selected=None):
     if getattr(permissions,'administrator',False):
         return []
-    return [name for name in CREATE_PERMISSIONS if not getattr(permissions,name,False)]
+    needed=set(CREATE_PERMISSIONS)
+    if selected is not None:
+        needed=set("manage_roles manage_channels view_channel send_messages read_message_history attach_files connect speak embed_links".split())
+        for key,bits in dict(events="mention_everyone priority_speaker",social="priority_speaker send_messages_in_threads",
+                             tickets="manage_webhooks manage_messages",voice="move_members",security="view_audit_log",
+                             moderation="manage_messages mute_members",guests="create_instant_invite",clan="send_messages_in_threads").items():
+            if key in selected:
+                needed.update(bits.split())
+    return sorted(name for name in needed if not getattr(permissions,name,False))
 
 SECTIONS = {
+    'hq': ('Штаб', ('ШТАБ',)),
+    'updates': ('Обновления бота', ('ШТАБ',)),
     'clan': ('Клан и набор', ('КПП', 'ШТАБ', 'СОБЕСЕДОВАНИЯ', 'ТИКЕТЫ')),
     'events': ('Сборы и уведомления', ('УВЕДОМЛЕНИЯ',)),
     'tickets': ('Поддержка', ('ПОДДЕРЖКА', 'ТИКЕТЫ', 'ШТАБ')),
@@ -34,7 +44,8 @@ SECTIONS = {
 
 SECTION_MODULE = {k:k for k in ('core','music','cups','guests','voice','events','tickets','welcome','automation')}
 CHANNELS = {
-    'clan': {'вступить-в-клан','устав','справочник','управление','обновления'},
+    'hq': {'управление'}, 'updates': {'обновления'},
+    'clan': {'вступить-в-клан','устав','справочник','управление'},
     'events': {'сборы','мейн'},
     'tickets': {'тикеты','очередь','управление'},
     'progress': {'профиль','рейтинг','контракты','отпуск','консоль','аналитика'},
@@ -47,6 +58,7 @@ CHANNELS = {
     'automation': {'управление'}, 'guests': {'гостевое-общение','Гостевой вход'},
 }
 REQUIRED = {
+    'hq': {'channels':('управление',)}, 'updates': {'channels':('обновления',)},
     'clan': {'channels':('вступить-в-клан','управление'), 'cats':('СОБЕСЕДОВАНИЯ',),
              'roles':('Рекрут','Основа','Офицер','Рейд-лидер','Комбатер','Билдер','Электрик / Трубач','Сортировщик','Фермер / Крафтер','Пилот')},
     'events': {'channels':('сборы',)}, 'tickets': {'channels':('тикеты','очередь'), 'cats':('ТИКЕТЫ',)},
@@ -105,13 +117,13 @@ def panel_active(s, key):
 
 COMMAND_GROUPS = {
     'clan': 'apply review reviewitem refuse refuseok accept interview job',
-    'events': 'create formats alarm vote list attendance weekly mineweek mark exempt squad ready9 position9 limits9 wipe_ready',
+    'events': 'evarchive stats9 create formats alarm vote list attendance weekly mineweek mark exempt squad ready9 position9 limits9 wipe_ready',
     'tickets': 'support anon report idea',
-    'progress': 'me profile log daily top table place shop preview equip leave',
+    'progress': 'activity me profile log daily top table place shop preview equip leave',
     'voice': 'guestvoice transfer invite',
-    'moderation': 'moderation desk lookup warn clear slowmode kickstaff banstaff tempban',
+    'moderation': 'comms_lock moderation desk lookup warn clear slowmode kickstaff banstaff tempban',
     'security': 'vault9', 'core':'ai aimode aiadmin aiconfig', 'music':'play pause',
-    'cups':'newcup cup cups', 'guests':'guest guestyes',
+    'cups':'newcup cup cups', 'guests':'guests guest guestyes',
 }
 COMMAND_SECTION = {cmd: section for section, commands in COMMAND_GROUPS.items() for cmd in commands.split()}
 

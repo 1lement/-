@@ -12,8 +12,8 @@ const previewAPI=route==='/demo'?demoFlow():null
 async function api(action,data){
  if(previewAPI)return previewAPI(action,data)
  if(data&&activeGuild)data={gid:activeGuild,...data}
- const r=await fetch('/api/'+action,{...(data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{}),signal:AbortSignal.timeout(25000)})
- if(r.status===400)throw Error(await r.text());if(!r.ok)throw Error(String(r.status))
+ const r=await fetch('/api/'+action,{...(data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{}),signal:AbortSignal.timeout(action==='installation'?300000:25000)})
+ if(r.status===400||action==='installation'&&r.status===409)throw Error(await r.text());if(!r.ok)throw Error(String(r.status))
  return r.json()
 }
 function trouble(e){
@@ -48,6 +48,17 @@ if(navToggle&&siteLinks){
  for(const a of siteLinks.querySelectorAll('a'))if(a.getAttribute('href')===route){a.setAttribute('aria-current','page')}
 }
 syncHeader()
+if(location.hostname==='127.0.0.1' && route!=='/demo'){
+ const badge=el('span',document.querySelector('.brand'),' • проверка…')
+ async function checkLocalBot(){
+   try{
+     const status=await api('status')
+     badge.textContent=status.online?' • в сети':' • нет связи'
+   }catch{badge.textContent=' • сайт недоступен'}
+ }
+ checkLocalBot()
+ setInterval(checkLocalBot,15000)
+}
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
 window.addEventListener('focus',()=>syncHeader(true))
 if(['/team','/ideas','/clan'].includes(route))page('BUNKER','Загрузка…')

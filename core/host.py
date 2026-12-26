@@ -124,6 +124,8 @@ class Gateway(d.Client):
                 b = self.mount(g, storage(g.id))
                 b.access8.blocked=set(licenses.plan(g.id)["disabled"])
                 try:
+                    import bunker_setup
+                    await bunker_setup.bootstrap(b,g)
                     await b.bot.events["on_ready"]()
                 except Exception:
                     logging.exception("Запуск сервера %s", g.id)
@@ -164,7 +166,7 @@ class Gateway(d.Client):
             self.snapshot = asyncio.create_task(self.daily_snapshot())
             from .console import start
 
-            self.console = asyncio.create_task(start(self))
+            self.console = None if portal.pc_mode else asyncio.create_task(start(self))
         await asyncio.gather(*(self.load(g) for g in self.guilds))
         if not hasattr(self,"license_task") or self.license_task.done():
             self.license_task=asyncio.create_task(licenses.reconcile(self))
@@ -261,6 +263,8 @@ class Gateway(d.Client):
             getattr(obj, "guild", None), "id", None
         )
         b = self.apps.get(gid)
+        if b and event == "on_guild_role_update" and args[0].permissions != args[1].permissions:
+            b.access8.refresh(b, args[1].guild)
         if not gid and event == "on_interaction":
             data = obj.data or {}
             cid = data.get("custom_id", "").split(":")[-1].split(".")
@@ -302,7 +306,7 @@ class Gateway(d.Client):
 
 
 EVENTS = set(
-    "interaction member_join raw_member_remove audit_log_entry_create member_update raw_message_edit raw_bulk_message_delete message guild_role_delete guild_channel_create guild_channel_update guild_channel_delete raw_message_delete voice_state_update".split()
+    "interaction member_join raw_member_remove audit_log_entry_create member_update raw_message_edit raw_bulk_message_delete message guild_role_update guild_role_delete guild_channel_create guild_channel_update guild_channel_delete raw_message_delete voice_state_update".split()
 )
 
 

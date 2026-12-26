@@ -77,6 +77,8 @@ async def run():
             await b.voice_entry(owner, N(channel=None), N(channel=entrance))
             assert owner.send.called
             await b.setup(g, db)
+            assert "обновления" not in db.s["channels"]
+            await b.setup(g, db, selected={"updates"})
             s["ready"] = True
             role = lambda n: g.get_role(s["roles"][n])
             people = [
