@@ -1,0 +1,252 @@
+{
+  "schema": 2,
+  "modules": {
+    "system": {
+      "enabled": true
+    },
+    "recruitment": {
+      "enabled": true
+    },
+    "moderation": {
+      "enabled": true
+    },
+    "voice": {
+      "enabled": true
+    },
+    "events": {
+      "enabled": true
+    },
+    "music": {
+      "enabled": true
+    },
+    "core": {
+      "enabled": true
+    },
+    "cups": {
+      "enabled": true
+    },
+    "steam": {
+      "enabled": true
+    },
+    "analytics": {
+      "enabled": true
+    },
+    "forum": {
+      "enabled": true
+    },
+    "guests": {
+      "enabled": true
+    },
+    "tickets": {
+      "enabled": true
+    },
+    "welcome": {
+      "enabled": true
+    },
+    "heal9": {
+      "enabled": true
+    }
+  },
+  "commands": {
+    "wipe_ready": {
+      "module": "events",
+      "access": "MEMBER"
+    },
+    "guide": {
+      "module": "system",
+      "access": "GUEST"
+    },
+    "handbook": {
+      "module": "forum",
+      "access": "LEADER"
+    },
+    "staff_roles": {
+      "module": "system",
+      "access": "LEADER"
+    },
+    "review": {
+      "module": "recruitment",
+      "access": "OFFICER"
+    },
+    "raid-alert": {
+      "module": "events",
+      "access": "OFFICER"
+    },
+    "apply": {
+      "module": "recruitment",
+      "access": "GUEST"
+    },
+    "journal": {
+      "module": "system",
+      "access": "LEADER"
+    },
+    "unblacklist": {
+      "module": "system",
+      "access": "LEADER"
+    },
+    "steam": {
+      "module": "steam",
+      "access": "GUEST"
+    },
+    "factory_reset": {
+      "module": "system",
+      "access": "OWNER"
+    },
+    "full_setup": {
+      "module": "system",
+      "access": "OWNER"
+    },
+    "maintenance": {
+      "module": "system",
+      "access": "LEADER"
+    },
+    "comms_lock": {
+      "module": "voice",
+      "access": "OFFICER"
+    },
+    "activity": {
+      "module": "analytics",
+      "access": "OFFICER"
+    },
+    "season9": {
+      "module": "analytics",
+      "access": "LEADER"
+    },
+    "black9": {
+      "module": "system",
+      "access": "LEADER"
+    },
+    "diag": {
+      "module": "system",
+      "access": "LEADER"
+    },
+    "diagnostic": {
+      "module": "system",
+      "access": "LEADER"
+    },
+    "backup": {
+      "module": "system",
+      "access": "LEADER"
+    },
+    "settings": {
+      "module": "system",
+      "access": "LEADER"
+    },
+    "help": {
+      "module": "system",
+      "access": "GUEST"
+    },
+    "repair": {
+      "module": "system",
+      "access": "LEADER"
+    },
+    "clear": {
+      "module": "moderation",
+      "access": "OFFICER"
+    },
+    "moderation": {
+      "module": "moderation",
+      "access": "OFFICER"
+    },
+    "history": {
+      "module": "moderation",
+      "access": "OFFICER"
+    },
+    "case": {
+      "module": "moderation",
+      "access": "OFFICER"
+    },
+    "warn": {
+      "module": "moderation",
+      "access": "OFFICER"
+    },
+    "mute": {
+      "module": "moderation",
+      "access": "OFFICER"
+    },
+    "unmute": {
+      "module": "moderation",
+      "access": "OFFICER"
+    },
+    "voicemute": {
+      "module": "moderation",
+      "access": "OFFICER"
+    },
+    "voicefree": {
+      "module": "moderation",
+      "access": "OFFICER"
+    },
+    "kick": {
+      "module": "moderation",
+      "access": "OFFICER"
+    },
+    "ban": {
+      "module": "moderation",
+      "access": "OFFICER"
+    },
+    "tempban": {
+      "module": "moderation",
+      "access": "OFFICER"
+    },
+    "slowmode": {
+      "module": "moderation",
+      "access": "OFFICER"
+    },
+    "lock": {
+      "module": "system",
+      "access": "LEADER"
+    },
+    "unlock": {
+      "module": "system",
+      "access": "LEADER"
+    },
+    "unban": {
+      "module": "moderation",
+      "access": "OFFICER"
+    },
+    "play": {
+      "module": "music",
+      "access": "MEMBER"
+    },
+    "setup": {
+      "module": "system",
+      "access": "LEADER"
+    },
+    "reinstall": {
+      "module": "system",
+      "access": "LEADER"
+    },
+    "ai": {
+      "module": "core",
+      "access": "MEMBER"
+    },
+    "logcheck": {
+      "module": "system",
+      "access": "LEADER"
+    },
+    "status": {
+      "module": "system",
+      "access": "GUEST"
+    },
+    "profile": {
+      "module": "system",
+      "access": "MEMBER"
+    },
+    "Открыть досье": {
+      "module": "moderation",
+      "access": "OFFICER"
+    },
+    "Предупредить автора": {
+      "module": "moderation",
+      "access": "OFFICER"
+    },
+    "notifications": {
+      "module": "system",
+      "access": "GUEST"
+    },
+    "support": {
+      "module": "system",
+      "access": "GUEST"
+    }
+  }
+}

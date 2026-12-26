@@ -1,0 +1,282 @@
+[
+  {
+    "name": "bnkr_bunker",
+    "title": "Эмблема BUNKER",
+    "category": "Клан и управление",
+    "motion": "pulse",
+    "bytes": 106353
+  },
+  {
+    "name": "bnkr_leader",
+    "title": "Лидер",
+    "category": "Клан и управление",
+    "motion": "shine",
+    "bytes": 103543
+  },
+  {
+    "name": "bnkr_officer",
+    "title": "Офицер",
+    "category": "Клан и управление",
+    "motion": "pulse",
+    "bytes": 112043
+  },
+  {
+    "name": "bnkr_clan",
+    "title": "Клан / состав",
+    "category": "Клан и управление",
+    "motion": "bob",
+    "bytes": 108115
+  },
+  {
+    "name": "bnkr_recruit_open",
+    "title": "Набор открыт",
+    "category": "Клан и управление",
+    "motion": "door",
+    "bytes": 119950
+  },
+  {
+    "name": "bnkr_recruit_closed",
+    "title": "Набор закрыт",
+    "category": "Клан и управление",
+    "motion": "pulse",
+    "bytes": 118557
+  },
+  {
+    "name": "bnkr_application",
+    "title": "Анкета",
+    "category": "Клан и управление",
+    "motion": "scan",
+    "bytes": 102634
+  },
+  {
+    "name": "bnkr_profile",
+    "title": "Профиль игрока",
+    "category": "Клан и управление",
+    "motion": "scan",
+    "bytes": 99874
+  },
+  {
+    "name": "bnkr_rank",
+    "title": "Ранг / уровень",
+    "category": "Клан и управление",
+    "motion": "rise",
+    "bytes": 108279
+  },
+  {
+    "name": "bnkr_contract",
+    "title": "Контракт",
+    "category": "Клан и управление",
+    "motion": "shine",
+    "bytes": 104385
+  },
+  {
+    "name": "bnkr_raid",
+    "title": "Рейд",
+    "category": "Операции и Rust",
+    "motion": "radar",
+    "bytes": 119670
+  },
+  {
+    "name": "bnkr_rally",
+    "title": "Сбор клана",
+    "category": "Операции и Rust",
+    "motion": "signal",
+    "bytes": 117718
+  },
+  {
+    "name": "bnkr_wipe",
+    "title": "Вайп / обновление",
+    "category": "Операции и Rust",
+    "motion": "spin",
+    "bytes": 102879
+  },
+  {
+    "name": "bnkr_map",
+    "title": "Карта",
+    "category": "Операции и Rust",
+    "motion": "bob",
+    "bytes": 116881
+  },
+  {
+    "name": "bnkr_airdrop",
+    "title": "Аирдроп",
+    "category": "Операции и Rust",
+    "motion": "bob",
+    "bytes": 108153
+  },
+  {
+    "name": "bnkr_loot",
+    "title": "Лут / ящик",
+    "category": "Операции и Rust",
+    "motion": "bob",
+    "bytes": 110914
+  },
+  {
+    "name": "bnkr_scrap",
+    "title": "Скрап / ресурсы",
+    "category": "Операции и Rust",
+    "motion": "spin",
+    "bytes": 124630
+  },
+  {
+    "name": "bnkr_farm",
+    "title": "Фарм / добыча",
+    "category": "Операции и Rust",
+    "motion": "swing",
+    "bytes": 93447
+  },
+  {
+    "name": "bnkr_build",
+    "title": "Строительство",
+    "category": "Операции и Rust",
+    "motion": "rise",
+    "bytes": 96348
+  },
+  {
+    "name": "bnkr_workbench",
+    "title": "Верстак",
+    "category": "Операции и Rust",
+    "motion": "scan",
+    "bytes": 104274
+  },
+  {
+    "name": "bnkr_shield",
+    "title": "Безопасность",
+    "category": "Безопасность",
+    "motion": "pulse",
+    "bytes": 107040
+  },
+  {
+    "name": "bnkr_lock",
+    "title": "Замок",
+    "category": "Безопасность",
+    "motion": "pulse",
+    "bytes": 104692
+  },
+  {
+    "name": "bnkr_vault",
+    "title": "Сейф кодов",
+    "category": "Безопасность",
+    "motion": "spin",
+    "bytes": 138102
+  },
+  {
+    "name": "bnkr_alarm",
+    "title": "Антирейд / тревога",
+    "category": "Безопасность",
+    "motion": "pulse",
+    "bytes": 105958
+  },
+  {
+    "name": "bnkr_warning",
+    "title": "Предупреждение",
+    "category": "Безопасность",
+    "motion": "pulse",
+    "bytes": 108731
+  },
+  {
+    "name": "bnkr_ban",
+    "title": "Бан / ограничение",
+    "category": "Безопасность",
+    "motion": "pulse",
+    "bytes": 103719
+  },
+  {
+    "name": "bnkr_audit",
+    "title": "Журнал действий",
+    "category": "Безопасность",
+    "motion": "scan",
+    "bytes": 98236
+  },
+  {
+    "name": "bnkr_key",
+    "title": "Ключ / доступ",
+    "category": "Безопасность",
+    "motion": "swing",
+    "bytes": 98766
+  },
+  {
+    "name": "bnkr_ticket",
+    "title": "Тикет поддержки",
+    "category": "Безопасность",
+    "motion": "bob",
+    "bytes": 100887
+  },
+  {
+    "name": "bnkr_support",
+    "title": "Поддержка",
+    "category": "Безопасность",
+    "motion": "signal",
+    "bytes": 105816
+  },
+  {
+    "name": "bnkr_online",
+    "title": "В сети",
+    "category": "Система и реакции",
+    "motion": "pulse",
+    "bytes": 117059
+  },
+  {
+    "name": "bnkr_offline",
+    "title": "Не в сети",
+    "category": "Система и реакции",
+    "motion": "slow",
+    "bytes": 110359
+  },
+  {
+    "name": "bnkr_loading",
+    "title": "Загрузка",
+    "category": "Система и реакции",
+    "motion": "spin",
+    "bytes": 96346
+  },
+  {
+    "name": "bnkr_settings",
+    "title": "Настройки",
+    "category": "Система и реакции",
+    "motion": "spin",
+    "bytes": 108566
+  },
+  {
+    "name": "bnkr_stats",
+    "title": "Статистика",
+    "category": "Система и реакции",
+    "motion": "rise",
+    "bytes": 108043
+  },
+  {
+    "name": "bnkr_music",
+    "title": "BUNKER FM",
+    "category": "Система и реакции",
+    "motion": "bob",
+    "bytes": 105321
+  },
+  {
+    "name": "bnkr_mic",
+    "title": "Голос / связь",
+    "category": "Система и реакции",
+    "motion": "signal",
+    "bytes": 112196
+  },
+  {
+    "name": "bnkr_approved",
+    "title": "Одобрено / GG",
+    "category": "Система и реакции",
+    "motion": "pop",
+    "bytes": 111548
+  },
+  {
+    "name": "bnkr_rejected",
+    "title": "Отклонено",
+    "category": "Система и реакции",
+    "motion": "pop",
+    "bytes": 107151
+  },
+  {
+    "name": "bnkr_pro",
+    "title": "BUNKER PRO",
+    "category": "Система и реакции",
+    "motion": "shine",
+    "bytes": 110065
+  }
+]

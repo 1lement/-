@@ -1,0 +1,13 @@
+data
+**/data
+.env
+.env.*
+!.env.example
+.git
+.venv
+**/__pycache__
+*.zip
+BunkerBotHost
+backups
+*.log
+*.db

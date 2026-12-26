@@ -1,0 +1,52 @@
+body[data-accent=mint]{--a:#63e7bd}
+body[data-accent=ice]{--a:#75caff}
+body[data-accent=lilac]{--a:#c4a4ff}
+body[data-accent]:not([data-accent=""]) :is(.primary,.tools button:first-child,.period .sel){background:var(--a);color:#14181a}
+body[data-accent] .console5 aside a.active{color:var(--a);background:color-mix(in srgb,var(--a) 10%,transparent)}
+.compact57 .console5 aside a:not([hidden]){padding:5px 9px;font-size:13px}
+.still57 *{animation:none!important;transition:none!important}
+.studio57 label,.entry57 label{display:block;color:#bbc4d0;font-size:14px;margin:12px 0}
+.studio57 textarea,.page>label textarea{min-height:110px}
+.studio57 input,.studio57 select{margin-bottom:0}
+.studio57 input[type=checkbox]{accent-color:var(--a);width:18px;height:18px;margin:0 10px 0 0;float:left}
+.studio57 button,.entry57 button,.entry57 .button{margin:6px 6px 4px 0;padding:0 16px;height:auto;min-height:40px;font-size:14px}
+.entry57{padding:17px 19px;margin:12px 0;background:#11141b;border:1px solid var(--line);border-radius:13px;overflow-wrap:anywhere;white-space:pre-line}
+.entry57 p{font-size:15px;margin:8px 0}
+.entry57 small{display:block;margin:6px 0}
+.fields57{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 18px}
+.fields57 input[type=file]{padding:10px;font-size:12px}
+.fields57 input[type=range]{accent-color:var(--a);padding:0}
+.filter57,.mark57{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.mark57{justify-content:space-between;border-top:1px solid var(--line);font-size:14px}
+.map57{overflow:auto;max-height:62vh;border:1px solid #375252;border-radius:12px;margin:12px 0}
+.map57 canvas{display:block;cursor:crosshair;max-width:none}
+.bars57{height:115px;display:flex;align-items:end;gap:5px}
+.bars57 i{flex:1;background:linear-gradient(var(--a),#ffffff16);border-radius:4px 4px 0 0}
+.bars57 i:hover{background:#fff}
+@media(max-width:600px){.fields57{grid-template-columns:100%}.filter57{gap:4px 12px}.studio57 label{margin:6px 0}.entry57{padding:12px}}
+@media(prefers-reduced-motion:no-preference){.studio57{animation:appear5 .25s ease-out}.entry57{transition:border-color .2s}.entry57:hover{border-color:var(--a)}}
+.badges57{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:10px}
+.badges57 h4{margin:8px 0}
+.editor5 summary{cursor:pointer;color:var(--a);margin:10px 0}
+.console5 aside small{letter-spacing:.13em;text-transform:uppercase}
+.console5 aside [hidden],.console5 form [hidden]{display:none!important}
+.studio57 label,.entry57 label{color:var(--rust-muted)}
+.entry57,.map57,.bars57 i,.studio57 button{border-radius:3px}
+.entry57{background:var(--rust-raised);border-color:var(--rust-edge)}
+.map57{border-color:var(--rust-edge)}
+.bars57 i{background:linear-gradient(var(--a),#4B443B)}
+.studio57 input,.studio57 select,.studio57 textarea{color:var(--rust-text);background:var(--rust-raised);border-color:var(--rust-edge)}
+.studio57 button.primary{background:var(--a);color:var(--rust-text)}
+body[data-accent]:not([data-accent=""]) :is(.primary,.tools button:first-child,.period .sel){color:var(--rust-text)}
+body:not(:has(.console5)){--a:var(--rust-red)}
+.studio57 .entry57,.entry57{border:1px solid var(--rust-edge);border-left:3px solid var(--rust-red);background:var(--rust-panel);border-radius:3px}
+.studio57 .entry57>small,.entry57>small{font:750 11px/1.4 Inter,Arial,sans-serif;letter-spacing:.09em;color:var(--rust-muted);text-transform:uppercase}
+.studio57 .entry57 h4,.entry57 h4{color:var(--rust-text)}
+.studio57 .fields57{gap:0 22px}
+.studio57 .fields57>label{padding-bottom:12px;border-bottom:1px solid var(--rust-line)}
+.studio57 .map57{border-radius:3px;background:#151412}
+.studio57 .filter57,.studio57 .mark57{background:var(--rust-raised);border:1px solid var(--rust-edge);padding:10px;border-radius:3px}
+.studio57 input,.studio57 textarea,.studio57 select{background:var(--rust-raised);border:1px solid var(--rust-edge);border-radius:3px}
+.studio57 button.primary,.entry57 button.primary{background:var(--a);border-color:var(--a);color:var(--rust-text)}
+.studio57 button.primary:hover,.entry57 button.primary:hover{background:var(--rust-red-hover)}
+.badges57 .entry57{margin:0}
