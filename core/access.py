@@ -49,6 +49,25 @@ def raid_lead(s, m):
     return matches(s,m,["Рейд-лидер"])
 
 
+def radio_operator(s, m):
+    if not getattr(m, "guild", None) or m.guild.id != s.get("guild") or getattr(m, "bot", False):
+        return False
+    if privileged(s, m) or getattr(getattr(m, "guild_permissions", None), "administrator", False):
+        return True
+    extra = set(s.get("radio_settings", {}).get("operators", []))
+    if any(str(r.id) in extra for r in m.roles):
+        return True
+    override = decision(s, m, "comms_lock")
+    return bool(override if override is not None else raid_lead(s, m) or level(s, m) >= 2)
+
+
+def radio_protected(s, m):
+    extra = set(s.get("radio_settings", {}).get("protected", []))
+    return (getattr(m, "bot", False) or level(s, m) >= 2 or raid_lead(s, m)
+            or getattr(getattr(m, "guild_permissions", None), "administrator", False)
+            or any(str(r.id) in extra for r in getattr(m, "roles", ())))
+
+
 def trial(s, m):
     return (
         level(s, m) == 1
@@ -89,6 +108,7 @@ modules = {
     "core": "ИИ CORE",
     "cups": "Турниры",
     "events": "Новые сборы",
+    "wipe_center": "WIPE CENTER",
     "tickets": "Новые обращения",
     "guests": "Гостевой вход",
     "welcome": "Приветствия",
@@ -100,13 +120,13 @@ def module(k):
         return "core"
     if k in ("play", "pause"):
         return "music"
-    if k in ("guest", "guestyes"):
+    if k in ("guest", "guestyes", "guestvoice"):
         return "guests"
-    if k == 'guestvoice':
-        return 'voice'
     if k in ("apply", "idea", "anon", "report", "leave", 'support'):
         return "tickets"
-    if k in ("create", "alarm", "formats", "wipe_ready", "wipe_plan"):
+    if k in ("wipe_ready", "wipe_plan"):
+        return "wipe_center"
+    if k in ("create", "alarm", "formats"):
         return "events"
     if k in ("newcup", "cup", "cups"):
         return "cups"
@@ -116,7 +136,8 @@ def module(k):
 blocked=set()
 
 def enabled(s, key):
-    return key not in blocked and key not in s.get('installation_disabled', ()) and not s.get("disabled8", {}).get(key, False)
+    from bunker_installation import module_enabled
+    return module_enabled(s, key, blocked)
 
 
 def required(k, args=()):
@@ -172,18 +193,24 @@ def authorize(s, i, k, args=()):
     if getattr(getattr(i.user,"guild",None),"id",i.guild.id) != i.guild.id:
         raise ValueError("Участник другого сервера.")
     lvl = level(s, i.user)
-    from bunker_installation import COMMAND_SECTION, active
+    from bunker_installation import COMMAND_SECTION, SECTIONS, active
     section = COMMAND_SECTION.get(k)
-    if section and not active(s, section):
-        # Do not lock an existing appeal out of its own support dialogue.
-        if not (k == 'support' and args and args[0] in ('mine','detail','reply','close','archive')):
-            raise ValueError('Этот раздел не подключён. Владелец может изменить набор функций через /setup.')
+    if k in ("invite","transfer"):
+        cid = getattr(getattr(i,"channel",None),"id",getattr(i,"channel_id",None))
+        if s.get("rooms",{}).get(str(cid),{}).get("guest"):
+            section = "guests"
+    # Existing cases keep their author/staff checks in support.route.
+    existing = k == 'support' and args and args[0] in (
+        'existing','mine','history','queue','detail','add','reply','quick','score','archive',
+        'adminclose','admincommit','stateask','state','commit','abort')
+    if section and not active(s, section) and not existing:
+        raise ValueError(f'В веб-панели откройте «Модули» и подключите раздел «{SECTIONS[section][0]}».')
     # A guild owner may bypass role restrictions, but never a platform licence.
     # Keep cleanup actions such as stopping music or exporting/deleting AI data accessible.
-    paid = module(k)
+    paid = section if k in ("invite", "transfer") else module(k)
     if paid in blocked:
         raise ValueError("Модуль недоступен по тарифу BUNKER. Обратитесь к поддержке.")
-    if paid and not enabled(s, paid):
+    if paid and not existing and not enabled(s, paid):
         raise ValueError('Модуль отключён. Владелец может изменить выбор в /setup или /settings.')
     if k in ("help", "help8"):
         return
@@ -209,9 +236,25 @@ def authorize(s, i, k, args=()):
     if msg and s.get("guild") and k not in ("diag", "diagnostic", "mystatus", "status"):
         raise ValueError(msg)
     need = required(k, args)
+    if (k == "support" and args and
+            (args[0] in ("adminclose","admincommit") or
+             (args[0]=="stateask" and len(args)>2 and args[2]=="5"))
+            and not getattr(i.user,"bot",False)
+            and (i.user.id==i.guild.owner_id or getattr(getattr(i.user,"guild_permissions",None),"administrator",False))):
+        return
+    if k == "comms_lock":
+        if radio_operator(s, i.user):
+            return
+        raise ValueError("Нужна роль Лидера, коллера, штаба или разрешённая роль радиодисциплины.")
     override = decision(s, i.user, k)
     if override is False:
         raise ValueError("Роль не даёт доступа к этому действию. Проверьте матрицу полномочий.")
+    if k in ("newcup","cups","cup"):
+        if getattr(getattr(i.user,"guild_permissions",None),"administrator",False):
+            return
+        cup=s.get("cup") or {}
+        if k in ("cup","cups") and str(i.user.id) in [cup.get("host"),*cup.get("judges",[])]:
+            return
     if override and need < 3 and not (k == "journal" and args and args[0] != "check"):
         return
     if lvl == 3:
@@ -265,13 +308,6 @@ def authorize(s, i, k, args=()):
                 2: "Действие доступно штабу. Попросите Лидера проверить ID вашей должности.",
                 1: "Нужна роль состава. Откройте /status или подайте заявку в КПП.",
             }[need]
-        )
-    mod = module(k)
-    if mod and not enabled(s, mod):
-        raise ValueError(
-            "Модуль «"
-            + modules[mod]
-            + "» отключён. Обратитесь к Лидеру для включения через /settings."
         )
 
 

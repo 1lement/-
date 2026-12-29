@@ -5,6 +5,7 @@ import asyncio, logging, secrets, time, io
 import discord as d
 from ..core import access as ac
 from ..core import health as h
+from ..core import dispatch
 from ..cogs import guests as guests
 from ..core import layout as layout
 import bunker_installation as installer
@@ -114,15 +115,20 @@ def instructions(lvl):
     return topics
 
 
-def verify_target(b, g, group, key, uid):
+def verify_target(b, g, group, key, uid, *, bindings=None):
+    proposed = bindings or {}
+    categories = proposed.get("cats", b.s.get("cats",{}))
     if key not in h.index().get(group, []):
         raise ValueError("Выберите раздел заново.")
+    cup = b.s.get("cup") or {}
+    if uid and (uid in (b.s.get("cup_title_id"),cup.get("temp_role"),*b.s.get("cup_tier_ids",{}).values()) or uid in cup.get("resources",{}).values()):
+        raise ValueError("Турнирные роли и каналы нельзя назначать другим разделам.")
     obj = h.get(g, group, uid)
     if not obj:
         raise ValueError("Объект не найден. Обновите список.")
-    if group == "roles" and any(n != key and uid in ac.role_ids(b.s,n) for n in h.index()["roles"]):
+    if group == "roles" and any(n != key and uid in ac.role_ids(proposed or b.s,n) for n in h.index()["roles"]):
         raise ValueError("ID уже используется в другой группе ролей.")
-    if any(n != key and v == uid for n, v in b.s[group].items()):
+    if any(n != key and v == uid for n, v in proposed.get(group,b.s[group]).items()):
         raise ValueError(
             "Этот объект уже используется для другой привязки. Выберите другой."
         )
@@ -167,10 +173,10 @@ def verify_target(b, g, group, key, uid):
                     "Сначала закройте канал для всех, кроме штаба и бота.",
                 )
         if key == "обновления":
-            b.check(obj.category_id == b.s["cats"].get("ШТАБ"), "Выберите закрытый канал в Штабе.")
+            b.check(obj.category_id == categories.get("ШТАБ"), "Выберите закрытый канал в Штабе.")
         if key in (guests.VOICE, guests.CHAT):
             b.check(
-                obj.category_id == b.s["cats"].get(guests.ZONE),
+                obj.category_id == categories.get(guests.ZONE),
                 "Выберите канал именно в гостевой зоне.",
             )
     return obj
@@ -292,7 +298,24 @@ async def setup_wizard(b, i, args, x, confirmed):
     if s.get('wizard04') or s.get('guild') == g.id:
         import bunker_setup
         root = bunker_setup.url()
-        return await b.reply(i, f'Мастер установки BUNKER\nВыберите сервер «{d.utils.escape_markdown(g.name)}» • {root}/servers\nНастройте роли, каналы и модули • {root}/panel')
+        if args in (['fresh'],['install'],['minimal']):
+            from aiohttp import web
+            try:
+                if confirmed:
+                    result=await bunker_setup.handle(b,g,i.user.id,dict(op='apply',token=x))
+                    return await b.reply(i,result['report'][:1800])
+                info=bunker_setup.describe(b,g)
+                requested=(info.get('pending') or {}).get('selected',info['selected'])
+                selected=[k for k in requested if k in info['available']]
+                minimal=args==['minimal']
+                plan=await bunker_setup.handle(b,g,i.user.id,dict(op='preview',kind='fresh' if minimal else args[0],selected=['hq'] if minimal else selected,rev=s.get('rev8',0)))
+                return await ask(b,i,'setup.'+args[0],plan['token'],
+                    'Проверьте план в файле. Пересборка с нуля отвяжет все старые каналы. Переписка сохранится. Перед применением будет создана копия.',
+                    report=d.File(io.BytesIO('\n'.join(plan['lines']).encode('utf-8-sig')),filename='setup-plan.txt'))
+            except web.HTTPException as exc:
+                return await b.reply(i,exc.text)
+        return await b.reply(i, f'Мастер установки BUNKER\nВыберите сервер «{d.utils.escape_markdown(g.name)}» • {root}/servers\nНастройте роли, каналы и модули • {root}/panel\nЗдесь можно восстановить или заново создать доступные подключённые модули.',
+                             ['setup.install|Восстановить недостающее','setup.fresh|Пересобрать с нуля','setup.minimal|Начать только со Штаба'])
     mode = args[0] if args else 'home'
     allowed = installer.available(ac.blocked)
     if mode == 'home':
@@ -447,7 +470,7 @@ async def route(b, i, key, args, x, confirmed=False):
                 "backup|Копия в ЛС",
                 "upgrade|Обновить бота",
                 *(
-                    ["full_setup|Создать недостающее", "wipe|Переустановка"]
+                    ["setup.install|Восстановить недостающее", "setup.fresh|Пересобрать с нуля"]
                     if (i.user.id == g.owner_id or ac.technician(s,i.user))
                     else []
                 ),
@@ -560,6 +583,11 @@ async def route(b, i, key, args, x, confirmed=False):
                 else " · отключён → включён"
             )
         b.check(not s.get("wizard04"),"Используйте мастер в веб-панели.")
+        b.check(name not in s.get("module_pending",()),
+                "Сначала проверьте установку модуля в веб-панели.")
+        b.check(not (name=="cups" and ac.enabled(s, name) and
+                     (s.get("cup") or {}).get("phase") in ("open","preparing","live")),
+                "Перед отключением завершите турнир или подтвердите его отмену в разделе «Турниры».")
         s.setdefault("disabled8", {})[name] = ac.enabled(s, name)
     elif key == "choose8":
         v = d.ui.View(timeout=None)
@@ -629,7 +657,7 @@ def register(b):
     for k, t in {
         "full_setup": "Создать недостающую инфраструктуру • Лидер",
         "maintenance": "Техническое обслуживание",
-        "comms_lock": "Радиодисциплина на пять минут или отмена",
+        "comms_lock": "Включить радиодисциплину на срок из настроек сервера или снять мут",
         "activity": "Активность клана",
         "season9": "Сохранить срез сезона и начать новый",
         "black9": "Добавить в чёрный список",

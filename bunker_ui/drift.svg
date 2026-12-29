@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="510" height="36" viewBox="0 0 510 36" preserveAspectRatio="none">
+<defs>
+ <linearGradient id="ice" x2="0" y2="1"><stop stop-color="#f9feff"/><stop offset=".29" stop-color="#dfeff9"/><stop offset=".46" stop-color="#87a6bf"/><stop offset=".63" stop-color="#d9f4ff" stop-opacity=".85"/><stop offset="1" stop-color="#bad6ed" stop-opacity=".36"/></linearGradient>
+ <filter id="edge" x="-4%" width="108%" y="-20%" height="150%"><feTurbulence type="fractalNoise" baseFrequency=".135 .37" numOctaves="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="4" xChannelSelector="R" yChannelSelector="G"/></filter>
+</defs>
+<g filter="url(#edge)">
+<path fill="url(#ice)" d="M-5 8Q18 7 28 5T60 5Q83 10 101 7T147 6Q186 1 199 4T229 7Q243 4 269 8Q295 10 317 4T371 6Q389 10 401 6T447 5Q465 8 482 7L515 8V13L490 14L487 20L483 14L452 14L449 18L448 14L444 13L442 26L439 14Q419 12 407 16L403 22L400 14Q363 15 356 12L333 14L330 22L327 15Q308 12 297 16L294 29L292 16L285 15L284 21L280 15Q259 12 236 15L217 12L201 12L198 18L195 13L176 14L174 24L170 14Q140 17 106 13L98 15L96 19L94 14L83 15L81 30L77 15L71 15L69 22L66 14Q41 12 28 16L23 22L22 15L-5 13Z"/>
+<path d="M0 8Q18 7 28 5T60 5Q83 10 101 7T147 6Q186 1 199 4T229 7Q243 4 269 8Q295 10 317 4T371 6Q389 10 401 6T447 5Q465 8 482 7L510 8" stroke="white" fill="none" stroke-width="2"/>
+</g></svg>

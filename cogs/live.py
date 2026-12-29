@@ -191,6 +191,7 @@ async def operations(b, g):
                         "done": "Завершён",
                         "cancelled": "Отменён",
                         "short": "Не хватает игроков",
+                        "preparing": "Подготовка комнат",
                     }.get(cup["phase"], "Закрыт"),
                     "Игроков  " + str(len(cup["players"])),
                     "Раундов  " + str(len(cup["rounds"])),

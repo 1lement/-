@@ -20,7 +20,7 @@ function sidebar(aside,list,tabs,draw,data,prefs){
  el('b',label,data.guild);el('small',label,(data.members??'—')+' участников')
  if(data.oauth){const a=el('a',server,'⇄');a.href='/servers';a.title='Сменить сервер';a.setAttribute('aria-label',a.title)}
  const search=el('input',aside)
- search.placeholder='Поиск настроек     Ctrl K';search.type='search';search.setAttribute('aria-label','Найти раздел')
+ search.placeholder='Найти раздел';search.type='search';search.setAttribute('aria-label','Найти раздел')
  aside.append(list)
  const refs=[...list.children],pins=el('div',aside,'','pins')
  list.before(pins)
@@ -36,21 +36,131 @@ function sidebar(aside,list,tabs,draw,data,prefs){
  }
  }
  }
- const menuIcons={overview:'LayoutDashboard',modules:'Boxes',setup:'SlidersHorizontal',clan:'Flag',greetings:'MessageSquare',structure:'Hash',roleEdit:'Palette',overwrites:'Lock',intake:'ClipboardList',xp:'Star',rates:'Trophy',voice:'Headphones',alerts:'Radio',rooms:'Mic',logging:'ScrollText',roles:'Shield',channels:'Hash',cats:'Folder',support:'LifeBuoy',moderation:'Gavel',rights:'Key',analytics:'ChartColumn',people:'Users',history:'ScrollText',look:'Palette',diagnostics:'Activity',builder:'Send',theme:'Palette',rules:'Workflow',map:'Map',copies:'Database',steam:'Gamepad2',seasons:'Trophy',schedule:'CalendarDays',roster:'Users',safe:'Lock',logmode:'Settings',rights57:'Shield',calc:'Calculator',clanprofile:'Flag'}
+ const menuIcons={tournaments:'Trophy',wipe_center:'CalendarDays',overview:'LayoutDashboard',modules:'Boxes',setup:'SlidersHorizontal',clan:'Flag',greetings:'MessageSquare',structure:'Hash',roleEdit:'Palette',overwrites:'Lock',intake:'ClipboardList',xp:'Star',rates:'Trophy',voice:'Headphones',alerts:'Radio',rooms:'Mic',logging:'ScrollText',roles:'Shield',channels:'Hash',cats:'Folder',support:'LifeBuoy',moderation:'Gavel',rights:'Key',analytics:'ChartColumn',people:'Users',history:'ScrollText',look:'Palette',diagnostics:'Activity',builder:'Send',theme:'Palette',rules:'Workflow',map:'Map',copies:'Database',steam:'Gamepad2',seasons:'Trophy',schedule:'CalendarDays',roster:'Users',safe:'Lock',logmode:'Settings',rights57:'Shield',calc:'Calculator',clanprofile:'Flag'}
  refs.forEach((a,i)=>a.insertAdjacentHTML('afterbegin',symbol(menuIcons[a.dataset.key]||icons[i])))
- const groups=[['Сервер','overview modules setup analytics'],['Discord','greetings moderation structure roleEdit overwrites builder rules theme support'],['Прогресс','voice rooms xp rates seasons'],['Клан','clan intake clanprofile roster people recruit interviews leave schedule reports'],['Rust','rust alerts map calc safe steam'],['Настройки','roles matrix channels cats rights rights57 logging logmode'],['Система','diagnostics history copies public look']]
+ const groups=[['Штаб','overview schedule tournaments wipe_center alerts reports analytics'],['Команда','roster people clan recruit recruit_archive intake interviews leave clanprofile'],['Discord','structure roleEdit overwrites roles matrix channels cats rights rights57 rooms voice greetings moderation support builder'],['Rust','rust map calc safe steam seasons xp rates'],['Управление','modules setup rules diagnostics logging logmode history copies public look theme']]
+ const folded=new Set(Array.isArray(prefs.folded)?prefs.folded:[])
+ const statuses={steam:data.steam,roles:data.wizard?.tech&&!data.role_attention?.length,channels:Object.values(data.config.channels||{}).some(Boolean),wipe_center:data.config.modules?.wipe_center}
  for(const [title,keys] of groups){
- if(!keys.split(' ').some(k=>tabs[k]))continue
- const label=el('small',list,title)
- for(const k of keys.split(' ')){const a=refs.find(r=>r.dataset.key===k);if(a)list.append(a)}
+   const links=keys.split(' ').map(k=>refs.find(a=>a.dataset.key===k)).filter(Boolean)
+   if(!links.length)continue
+   const section=el('section',list,'','nav-group')
+   const caption=action(section,title,()=>{
+     if(folded.has(title))folded.delete(title);else folded.add(title)
+     prefs.folded=[...folded];prefs.persist();sync()
+   })
+   const wrap=el('div',section)
+   for(const a of links){
+     wrap.append(a)
+     const ready=statuses[a.dataset.key]
+     if(ready!=null){
+       const dot=el('i',a,'',ready?'ready-dot':'check-dot')
+       dot.title=ready?'Подключено':'Требуется настройка'
+       dot.setAttribute('aria-label',dot.title)
+     }
+   }
+   function sync(){
+     const q=search.value.trim()
+     section.hidden=links.every(a=>a.hidden)
+     wrap.hidden=!q&&folded.has(title)
+     caption.setAttribute('aria-expanded',String(!wrap.hidden))
+     caption.disabled=!!q
+   }
+   sync();search.addEventListener('input',()=>queueMicrotask(sync))
  }
- search.oninput=()=>{filter();for(const tag of list.querySelectorAll('small'))tag.hidden=!!search.value};filter()
+ search.oninput=filter;filter()
  document.onkeydown=e=>{
  if(!aside.isConnected||e.ctrlKey||e.altKey||e.metaKey)return
  if(e.key==='/'&&!e.target.closest('input,textarea,select,[contenteditable]')){e.preventDefault();search.focus()}
  if(e.target===search&&e.key==='Enter')list.querySelector('a:not([hidden])')?.click()
  }
  return filter
+}
+
+/* Notifications summarize authorized live server data. Never persist member data. */
+function controlCenter11(layout,data,draw){
+ const top=el('section',layout.parentElement,'','hud11-commandbar')
+ layout.before(top)
+ const left=el('div',top,'','hud11-commandstatus')
+ const indicator=el('i',left,'','hud11-dot')
+ const state=el('b',left,'Подключение…')
+ const timestamp=el('small',left,'')
+ const buttons=el('div',top,'','hud11-commandactions')
+ let latest=null,busy=false,view=null
+ const notify=action(buttons,'Уведомления',open)
+ notify.setAttribute('aria-haspopup','dialog')
+ const refreshButton=action(buttons,'Обновить',()=>Desk.run(refreshButton,refresh))
+ const journal=action(buttons,'Журнал действий',()=>draw('history'))
+ function findings(d){
+   if(!d)return []
+   const r=d.runtime||{},rows=[]
+   if(r.connected===false||r.database===false)rows.push(['Нет связи или недоступна база','Проверить диагностику','diagnostics'])
+   if(r.pending)rows.push(['Установка ожидает завершения','Открыть модули','modules'])
+   if(r.stale||r.stopped?.length||Object.keys(r.errors||{}).length||r.retry?.length)rows.push(['Фоновые задачи требуют внимания','Диагностика','diagnostics'])
+   if(d.applications)rows.push(['Новые заявки · '+d.applications,'Открыть набор','recruit'])
+   if(d.tickets)rows.push(['Открытые обращения · '+d.tickets,'Поддержка','support'])
+   return rows
+ }
+ function render(){
+   if(!view||!view.host.isConnected)return
+   view.box.replaceChildren()
+   if(!latest){el('p',view.box,'Данные пока недоступны.');return}
+   const rows=findings(latest)
+   if(!rows.length)el('p',view.box,'Нет активных уведомлений.')
+   for(const [text,label,section] of rows){
+     const row=el('div',view.box,'','hud11-notice')
+     el('b',row,text)
+     action(row,label,()=>{view.close(true);draw(section)})
+   }
+   el('h4',view.box,'Последние действия')
+   for(const [stamp,what] of latest.log||[]){
+     const row=el('div',view.box,'','hud11-notice')
+     el('small',row,new Date(stamp*1000).toLocaleString('ru'))
+     el('span',row,what)
+   }
+   if(!latest.log?.length)el('p',view.box,'Записей пока нет.')
+   action(view.box,'Полный журнал',()=>{view.close(true);draw('history')})
+ }
+ function open(){view=Desk.dialog('Центр уведомлений');render()}
+ async function refresh(){
+   if(busy||!layout.isConnected||activeGuild!==data.gid)return
+   busy=true
+   try{
+     const value=await api('overview',{})
+     if(!layout.isConnected||activeGuild!==data.gid)return
+     latest=value
+     const rows=findings(value)
+     const operational=value.runtime?.connected===true&&value.runtime?.database===true
+     indicator.classList.toggle('online',operational)
+     state.textContent=operational?'Штаб на связи':'Требуется проверка'
+     timestamp.textContent='Синхронизация '+new Date().toLocaleTimeString('ru')
+     notify.textContent='Уведомления'+(rows.length?' · '+rows.length:'')
+     notify.classList.toggle('hud11-unread',rows.length>0)
+     if(view?.host.isConnected&&!view.box.contains(document.activeElement))render()
+   }catch{
+     if(layout.isConnected){indicator.classList.remove('online');state.textContent='Нет обновления';timestamp.textContent='Данные могут быть устаревшими'}
+   }finally{busy=false}
+ }
+ async function loop(){
+   if(!layout.isConnected)return
+   if(!document.hidden)await refresh()
+   if(layout.isConnected)setTimeout(loop,30000)
+ }
+ loop()
+}
+function runtimeSummary(node,r,draw){
+ node.replaceChildren()
+ node.hidden=!r
+ if(!r)return
+ const issues=r.stopped.length+Object.keys(r.errors).length+r.retry.length
+ const problem=!r.connected||!r.database||issues>0||r.stale||r.pending
+ node.classList.toggle('attention',problem)
+ const details=el('div',node)
+ el('b',details,!r.connected?'Нет связи с Discord':!r.database?'База сервера недоступна':r.busy?'Идёт обслуживание':r.pending?'Установка не завершена':r.stale?'Обновление задерживается':issues?'Требуют проверки · '+issues:'Сервер на связи')
+ const sync=r.last_sync?new Date(r.last_sync*1000).toLocaleTimeString('ru'):'ожидание'
+ const ping=r.connected&&r.ping!=null?'Discord '+r.ping+' мс · ':''
+ el('small',details,ping+'В работе '+Math.floor(r.uptime/3600)+' ч '+Math.floor(r.uptime%3600/60)+' мин · Цикл обновления '+sync)
+ action(node,r.pending?'Модули':'Диагностика',()=>draw(r.pending?'modules':'diagnostics'))
 }
 function command(root,data,draw,prefs){
  root.oninput=null
@@ -62,10 +172,13 @@ function command(root,data,draw,prefs){
  const icon08=el('img',hero);icon08.hidden=true;icon08.alt='';icon08.width=52;icon08.height=52
  icon08.onerror=()=>icon08.hidden=true
  const live=el('div',hero,'Получаем данные…')
+ const health=el('section',root,'','runtime-summary')
+ health.hidden=true
+ health.setAttribute('aria-live','polite')
  const tools=el('div',root,'','tools')
- for(const [k,t] of [['modules','Настроить модули'],['setup','Быстрый старт'],['schedule','＋ Сбор'],['builder','Объявление'],['diagnostics','Диагностика']])action(tools,t,()=>draw(k))
- action(tools,'Вайпы и план',()=>draw('rust'))
- const summary08=el('section',root,'','card');summary08.hidden=true
+ for(const [k,t] of [['schedule','＋ Сбор'],['builder','Объявление'],['clanprofile','Карточка клана']])action(tools,t,()=>draw(k))
+ const hud=el('div',hero,'','hud-slot')
+ const summary08=el('section',root,'','clan-state');summary08.hidden=true
  function update08(c){
   if(!c)return
   summary08.hidden=false;summary08.replaceChildren()
@@ -73,16 +186,23 @@ function command(root,data,draw,prefs){
   icon08.hidden=!/^https:\/\/cdn\.discordapp\.com\//i.test(c.logo)
   if(!icon08.hidden&&icon08.src!==c.logo)icon08.src=c.logo
   const status=v=>v==null?'нет данных':v?'на связи':'недоступно'
-  el('h3',summary08,'Состояние клана')
-  el('p',summary08,'Онлайн · '+(c.online??'нет данных')+'  /  Голосовых каналов · '+c.rooms+'  /  Открытых сборов · '+c.active+'  /  Из них антирейдов · '+c.alarms)
-  el('p',summary08,'Турнир · '+(c.cup||'нет данных')+'  /  Вайп · '+(c.wipe?new Date(c.wipe*1000).toLocaleString('ru')+'  /  Готовы · '+(c.ready??'нет данных'):'не назначен'))
-  el('p',summary08,'Бот · '+status(c.bot)+'  /  База доступа · '+status(c.db)+'  /  Привязок · '+c.bindings)
-  el('p',summary08,c.missing.length?'Проверьте привязки · '+c.missing.join(', '):c.bindings?'Потерянных привязок не найдено':'Каналы и роли не привязаны')
-  el('small',summary08,'Разделы по настройкам · '+(c.modules.join(' / ')||'нет включённых разделов'))
+  const tile=(key,title,stat,sub,icon,host=summary08)=>{
+    const node=action(host,'',()=>draw(key),'card')
+    node.innerHTML=symbol(icon)
+    el('small',node,title);el('b',node,stat);el('span',node,sub)
+  }
+  tile('schedule','Открытые сборы',String(c.active),'Антирейды · '+c.alarms+' / Голосовые каналы · '+c.rooms,'Radio')
+  tile('wipe_center','Ближайший вайп',c.wipe?new Date(c.wipe*1000).toLocaleString('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'Не назначен',c.wipe?'Готовы · '+(c.ready??'нет данных'):'План и задачи','CalendarDays')
+  const more=el('details',summary08)
+  el('summary',more,'Система и диагностика'+(c.missing.length?' · требуют внимания: '+c.missing.length:''))
+  const system=el('div',more,'','system-tiles')
+  tile('diagnostics','Состояние бота',status(c.bot),'База доступа · '+status(c.db),'Activity',system)
+  tile(c.missing.length?'channels':'modules','Привязки',String(c.bindings),c.missing.length?'Проверьте · '+c.missing.join(', '):'Разделы · '+c.modules.length,'Boxes',system)
+  el('p',more,'Турнир · '+(c.cup||'нет данных')+' / '+(c.modules.join(' · ')||'Нет подключённых разделов'))
  }
  const custom=el('details',root,'','widgets')
  el('summary',custom,'Настроить виджеты')
- const zone=el('div',root,'','zone')
+ const zone=el('div',root,'','zone');Desk.skeleton(zone)
  const titles={metrics:'Сводка',chart:'Активность',calendar:'Ближайшие сборы',top:'Лидеры по BP',log:'Последние действия'}
  const order=[...new Set([...(prefs.order||[]),...Object.keys(titles)])].filter(k=>Object.hasOwn(titles,k))
  prefs.wide??=[]
@@ -120,12 +240,18 @@ function command(root,data,draw,prefs){
  box.classList.toggle('wide5',prefs.wide.includes(key))
  if(key==='log'){
  el('h4',box,titles[key])
- if(!d.log?.length)el('p',box,'В журнале пока нет записей.')
- for(const [stamp,what] of d.log||[]){
- const row=el('div',box,'','entry')
+ if(!d.log?.length)Desk.empty(box,'Записей пока нет','Выберите события для журнала.','Настроить',()=>draw('logging'),'ScrollText')
+ const recent=(d.log||[])
+ const more=el('details',box,'','compact-changes')
+ el('summary',more,'Журнал действий · '+recent.length)
+ const list=el('div',more,'','installation-report-body')
+ for(const [stamp,what] of recent){
+ const row=el('div',list,'','entry')
  el('b',row,new Date(stamp*1000).toLocaleString('ru',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}))
  el('div',row,what)
  }
+ more.hidden=!recent.length
+ if(recent.length)action(box,'Открыть журнал',()=>draw('history'),'jump')
  continue
  }
  if(key==='metrics'){
@@ -178,13 +304,13 @@ function command(root,data,draw,prefs){
  })
  }else{
  const entries=key==='calendar'?d.upcoming||[]:[...d.roster].sort((a,b)=>b[2]-a[2]).slice(0,5)
- if(!entries.length)el('p',box,key==='calendar'?'В календаре пока нет сборов.':'Состав пока пуст.')
+ if(!entries.length)Desk.empty(box,key==='calendar'?'Сборов пока нет':'Состав пока пуст',key==='calendar'?'Назначьте время встречи.':'Проверьте условия набора.',key==='calendar'?'Назначить сбор':'Открыть набор',()=>draw(key==='calendar'?'schedule':'clan'),key==='calendar'?'CalendarDays':'Users')
  entries.forEach(([id,name,bp],i)=>{
  const row=el('div',box,'','entry')
  el('b',row,key==='top'?'0'+(i+1):new Date(id*1000).toLocaleString('ru',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'})+' МСК')
  el('div',row,name);if(key==='top')el('strong',row,bp+' BP')
  })
- action(box,key==='top'?'Весь состав →':'Календарь →',()=>draw(key==='top'?'roster':'schedule'))
+ if(entries.length)action(box,key==='top'?'Весь состав →':'Календарь →',()=>draw(key==='top'?'roster':'schedule'))
  }
  }
  }
@@ -193,11 +319,13 @@ function command(root,data,draw,prefs){
  if(!document.hidden)try{
  const d=await api('overview',{})
  if(!root.isConnected)return
- update08(d.center)
+ if(!health.contains(document.activeElement))runtimeSummary(health,d.runtime,draw)
+ if(!hud.contains(document.activeElement)){hud.replaceChildren();Desk.radar(hud,d,draw)}
+ if(!summary08.contains(document.activeElement)&&!summary08.querySelector('details[open]'))update08(d.center)
  last=d;live.textContent='Обновлено в '+new Date().toLocaleTimeString('ru')+'    ·    Steam '+(data.steam?'подключён':'не подключён')+(d.trial!=null?'   ·   На испытании '+d.trial:'')
  if(!zone.contains(document.activeElement)||!zone.children.length)paint()
  else {const focus=[...zone.querySelectorAll('button')].indexOf(document.activeElement);paint();zone.querySelectorAll('button')[focus]?.focus({preventScroll:true})}
- }catch(e){if(root.isConnected){if(['401','403'].includes(e.message)){trouble(e);return}live.textContent='Нет связи. Повтор через 30 с.'}}
+ }catch(e){if(root.isConnected){if(['401','403'].includes(e.message)){trouble(e);return}health.hidden=true;live.textContent='Нет связи. Повтор через 30 с.';if(!last)zone.replaceChildren()}}
  if(root.isConnected)setTimeout(refresh,30000)
  }
  refresh()

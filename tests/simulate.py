@@ -65,7 +65,8 @@ async def simulation():
         await b.setup(g, b.db)
         assert (
             len(g.objs) == n
-            and len(b.s["channels"]) == 31
+            and len(b.s["channels"]) == 32
+            and "вайпы" in b.s["channels"]
             and "обновления" not in b.s["channels"]
             and "статистика" not in b.s["channels"]
             and len(b.s["cats"]) == 13

@@ -1,2 +1,1 @@
 -r requirements.txt
-miniaudio>=1.61,<2

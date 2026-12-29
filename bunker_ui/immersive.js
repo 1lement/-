@@ -15,14 +15,14 @@
  let installEvent;const install=document.createElement('button');install.type='button';install.hidden=true;install.textContent='Установить BUNKER';settings.append(install);addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e;install.hidden=false});install.onclick=async()=>{if(!installEvent)return;await installEvent.prompt();installEvent=null;install.hidden=true};addEventListener('appinstalled',()=>{install.hidden=true;installEvent=null})
  const progress=document.createElement('div');progress.className='imm-progress';progress.setAttribute('aria-hidden','true');document.body.append(progress)
  let pending=false
- const scroll=()=>{if(pending)return;pending=true;requestAnimationFrame(()=>{pending=false;const max=document.documentElement.scrollHeight-innerHeight;progress.style.transform='scaleX('+(max>0?Math.min(1,scrollY/max):0)+')'})}
+ const scroll=()=>{if(pending)return;pending=true;requestAnimationFrame(()=>{pending=false;if(route==='/'&&scrollY<innerHeight*1.6&&!reduce.matches&&!document.body.classList.contains('still57'))document.body.style.setProperty('--depth',Math.min(scrollY*.11,85)+'px');const max=document.documentElement.scrollHeight-innerHeight;progress.style.transform='scaleX('+(max>0?Math.min(1,scrollY/max):0)+')'})}
  addEventListener('scroll',scroll,{passive:true});addEventListener('resize',scroll);scroll()
  let tiltFrame=0,tiltTarget=null,tiltEvent=null
  document.addEventListener('pointermove',e=>{
-   if(quality==='performance'||reduce.matches||e.pointerType!=='mouse')return
-   const card=e.target.closest('.feature-card,.clan-card,.module-card,.tier-card');if(!card)return
+   if(document.body.classList.contains('still57')||quality==='performance'||reduce.matches||e.pointerType!=='mouse')return
+   const card=e.target.closest('.feature-card,.clan-card,.module-card,.tier-card,.screen5,.live-card,.widget:not(.metrics5),.card,.guild,.module-grid06 label,.shortcuts06 a,.server-cards a,.setting-box,.recruit-preview');if(!card)return
    tiltTarget=card;tiltEvent=e;if(tiltFrame)return
-   tiltFrame=requestAnimationFrame(()=>{tiltFrame=0;const card=tiltTarget,e=tiltEvent;if(!card?.isConnected||!e)return;const r=card.getBoundingClientRect();if(!r.width||!r.height)return;card.classList.add('imm-tilt');card.style.setProperty('--imm-x',((.5-(e.clientY-r.top)/r.height)*5)+'deg');card.style.setProperty('--imm-y',(((e.clientX-r.left)/r.width-.5)*7)+'deg')})
+   tiltFrame=requestAnimationFrame(()=>{tiltFrame=0;const card=tiltTarget,e=tiltEvent;if(!card?.isConnected||!e)return;const r=card.getBoundingClientRect();if(!r.width||!r.height)return;card.classList.add('imm-tilt');card.style.setProperty('--beam-x',(e.clientX-r.left)+'px');card.style.setProperty('--beam-y',(e.clientY-r.top)+'px');card.style.setProperty('--imm-x',((.5-(e.clientY-r.top)/r.height)*3)+'deg');card.style.setProperty('--imm-y',(((e.clientX-r.left)/r.width-.5)*4)+'deg')})
  })
  document.addEventListener('pointerout',e=>{const card=e.target.closest?.('.imm-tilt');if(card&&!card.contains(e.relatedTarget)){if(tiltTarget===card){cancelAnimationFrame(tiltFrame);tiltFrame=0;tiltTarget=null}card.style.removeProperty('--imm-x');card.style.removeProperty('--imm-y');card.classList.remove('imm-tilt')}})
  if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(()=>{})

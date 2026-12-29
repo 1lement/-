@@ -1,18 +1,20 @@
 import render_budget
+from . import cup_rules as rules
+from .cup_delivery import deliver
 from bunker_roles import union as bound_roles
 import copy
 import asyncio, time, io, random, math, hashlib, logging
 from datetime import datetime
 import discord as d
-from PIL import Image, ImageDraw
-from ..cogs.art import write, render, DESIGN_VERSION
+from ..cogs.art import render, DESIGN_VERSION
 from ..core.layout import base, rights, channel_name
 from ..core.engine import MSK
+from .cup_bracket import VERSION as BRACKET_VERSION, render as render_bracket
 
 FIELDS = [
-    "Название турнира 1×1",
+    "Название турнира",
     "Старт МСК · ДД.ММ.ГГГГ ЧЧ:ММ",
-    "Количество мест · 2–16",
+    "Мест · 2–16 или 8x3 для 8 троек",
     "Пауза между ответами · 30–3600 секунд",
     "Правила или приз (до 100 знаков)",
 ]
@@ -66,26 +68,42 @@ def signup(c, u, name, join, now):
     p = c["players"]
     if join:
         require(u not in p, "Вы уже записаны.")
-        require(len(p) < c["size"], "Свободных мест нет.")
+        require(len(p) < rules.capacity(c) + c.get("reserve", 0), "Свободных мест нет.")
+        c.setdefault("order", list(p)).append(u)
         p[u] = " ".join(name.split())[:32] or u
     else:
         require(u in p, "Вы не записаны.")
         del p[u]
+        if u in c.get("order", []):
+            c["order"].remove(u)
     c["last"][u] = now
 
 
 def start(c, eligible):
     require(c["phase"] == "open")
-    ids = [u for u in c["players"] if u in eligible]
+    ids = rules.draw(c, eligible)
     if len(ids) < 2:
         c["phase"] = "short"
         return
     random.SystemRandom().shuffle(ids)
     size = 1 << (len(ids) - 1).bit_length()
-    pairs = [[u, None] for u in ids[: size // 2]]
-    for j, u in enumerate(ids[size // 2 :]):
-        pairs[j][1] = u
-    random.SystemRandom().shuffle(pairs)
+    match_count = size // 2
+    bye_count = size - len(ids)
+    bye_slots = set()
+    for offset in range(bye_count):
+        slot = round(offset * match_count / max(1, bye_count))
+        while slot in bye_slots and slot < match_count - 1:
+            slot += 1
+        bye_slots.add(slot)
+    pairs = []
+    cursor = 0
+    for j in range(match_count):
+        pair = [ids[cursor], None]
+        cursor += 1
+        if j not in bye_slots:
+            pair[1] = ids[cursor]
+            cursor += 1
+        pairs.append(pair)
     c["rounds"] = [sum(pairs, [])]
     while size > 1:
         size //= 2
@@ -93,7 +111,7 @@ def start(c, eligible):
     for j, (u, v) in enumerate(pairs):
         if not v:
             c["rounds"][1][j] = u
-    c.update(phase="live", mid=0, clean=False)
+    c.update(phase="preparing" if c.get("managed") else "live", mid=0, clean=False)
 
 
 def matches(c):
@@ -103,140 +121,34 @@ def matches(c):
             pair = row[2 * j : 2 * j + 2]
             if all(pair) and not r[a + 1][j]:
                 yield a, j, pair
+    pair = rules.bronze_pair(c)
+    if pair and not c.get("bronzeWinner"):
+        yield *rules.bronze_slot(c), pair
 
 
-def win(c, a, j, u, actor):
+def win(c, a, j, u, actor, technical=False):
     require(
         c["phase"] == "live"
         and any(a == x and j == y and u in p for x, y, p in matches(c))
     )
-    c["rounds"][a + 1][j] = u
-    c.setdefault("history", []).append([a, j, u, actor, int(time.time())])
-    if c["rounds"][-1][0]:
-        c["phase"] = "done"
+    rules.record(c, a, j, u, actor, int(time.time()), technical)
 
 
 def label(c, u):
     if not u:
         return "—"
+    if u in c.get("teams", {}):
+        return rules.names(c)[u]
     return f"{list(c['players']).index(u) + 1:02} {c['players'][u]}"
 
 
 def bracket(c):
-    r = c["rounds"]
-    w = 1120
-    h = max(420, 148 + len(r[0]) * 42)
-    gold = "#ffbc63"
-    mint = "#67e7bc"
-    im = Image.new("RGB", (w, h), "#0c161b")
-    d0 = ImageDraw.Draw(im)
-    for x in range(0, w, 32):
-        d0.line((x, 0, x, h), "#132127")
-    for y in range(0, h, 32):
-        d0.line((0, y, w, y), "#132127")
-    write(d0, 28, 21, "///   БУНКЕР     /     ARENA    #" + c["id"], 17, gold, 460)
-    write(d0, 26, 54, c["name"], 34, "#f8f2e7", 720)
-    write(d0, 805, 49, "ФИНАЛ ЗАВЕРШЁН" if r[-1][0] else "НА ВЫБЫВАНИЕ", 22, mint, 285)
-    step = (w - 48) // len(r)
-    bw = step - 34
-
-    def y(i, j):
-        return int(134 + (j + 0.5) * (h - 152) / len(r[i]))
-
-    for i, row in enumerate(r):
-        x = 27 + i * step
-        write(
-            d0,
-            x,
-            104,
-            {
-                16: "1/8 ФИНАЛА",
-                8: "ЧЕТВЕРТЬФИНАЛ",
-                4: "ПОЛУФИНАЛ",
-                2: "ФИНАЛ",
-                1: "ЧЕМПИОН",
-            }[len(row)],
-            15,
-            gold,
-            bw,
-        )
-        for j, u in enumerate(row):
-            yy = y(i, j)
-            champ = len(row) == 1
-            advanced = bool(u and (champ or r[i + 1][j // 2] == u))
-            col = gold if champ else mint if advanced else "#d3e2e7" if u else "#66818c"
-            if not champ:
-                end = y(i + 1, j // 2)
-                d0.line(
-                    [
-                        (x + bw, yy),
-                        (x + bw + 17, yy),
-                        (x + bw + 17, end),
-                        (x + step, end),
-                    ],
-                    mint if advanced else "#39505b",
-                    2,
-                )
-            d0.rounded_rectangle(
-                (x, yy - 16, x + bw, yy + 16),
-                6,
-                "#50331a" if champ else "#183937" if advanced else "#1a2a32",
-            )
-            d0.rectangle((x, yy - 12, x + 3, yy + 12), col)
-            write(
-                d0,
-                x + 10,
-                yy - 8,
-                label(c, u) if u else "Проход" if i == 0 else "Ожидание",
-                17,
-                col,
-                bw - 18,
-            )
-    frames = []
-    for k in range(20):
-        f = im.copy()
-        draw = ImageDraw.Draw(f)
-        for j in range(20):
-            draw.rectangle(
-                (812 + j * 13, 23, 819 + j * 13, 30), gold if j == k else "#42505b"
-            )
-        cx = 27 + (len(r) - 1) * step + bw // 2
-        cy = y(len(r) - 1, 0) + 68
-        for j in range(3):
-            a = 120 * j + k * 18
-            draw.arc((cx - 29, cy - 29, cx + 29, cy + 29), a, a + 88, gold, 3)
-        draw.polygon(
-            [
-                (cx - 15, cy - 9),
-                (cx - 8, cy - 2),
-                (cx, cy - 14),
-                (cx + 8, cy - 2),
-                (cx + 15, cy - 9),
-                (cx + 10, cy + 9),
-                (cx - 10, cy + 9),
-            ],
-            gold,
-        )
-        frames.append(f.quantize(80, method=2))
-    out = io.BytesIO()
-    frames[0].save(
-        out, "GIF", save_all=True, append_images=frames[1:], loop=0, duration=110
-    )
-    return out.getvalue()
+    """Render the saved bracket without changing tournament state."""
+    return render_bracket(c)
 
 
 def picture(c):
-    if c["rounds"]:
-        return bracket(c)
-    lines = [
-        f"АРЕНА 1×1    •    {len(c['players'])} / {c['size']} мест",
-        datetime.fromtimestamp(c["start"], MSK).strftime("%d.%m.%Y    %H:%M МСК"),
-    ]
-    p = [label(c, u)[:16] for u in c["players"]]
-    lines.extend("    /    ".join(p[i : i + 2]) for i in range(0, len(p), 2))
-    if not p:
-        lines.append("Запись открыта" if c["phase"] == "open" else "Нет участников")
-    return render(4, "ТУРНИР · " + c["name"], lines)
+    return render_bracket(c)
 
 
 def controls(c):
@@ -246,14 +158,22 @@ def controls(c):
             "join|Участвовать",
             "leave|Отменить участие",
             "list|Состав",
-            "cancel|Отменить турнир",
+            "rules|Правила",
+            "manage|Управление",
         ],
+        "preparing": ["grid|Сетка", "manage|Управление"],
         "live": [
+            "list|Состав",
             "mine|Мой матч",
-            "result|Указать победителя",
-            "cancel|Отменить турнир",
+            "grid|Сетка",
+            "rules|Правила",
+            "manage|Управление",
         ],
     }.get(c["phase"], [])
+    if c["phase"]=="open" and 0<c["start"]-time.time()<=600:
+        opts.append("ready|Я готов")
+    if c["phase"]=="open" and c.get("captainTeams"):
+        opts.append("team|Моя команда")
     return [prefix + o for o in opts]
 
 
@@ -266,14 +186,22 @@ def action(c, args, u, name, staff, now):
 
     if op in ("join", "leave"):
         signup(c, u, name, op == "join", now)
+        if op == "join" and len(c["players"]) > rules.capacity(c):
+            return "Вы в резерве. При наличии места бот включит вас в состав перед стартом.", []
         return ("Вы в составе." if op == "join" else "Запись отменена."), []
     if op == "list":
-        return "\n".join(label(c, x) for x in c["players"]) or "Нет участников", []
+        if c.get("teams"):
+            return "\n".join(label(c,k)+" · "+", ".join(c["players"][x][:17] for x in team)
+                             for k,team in c["teams"].items()), []
+        return "\n".join(label(c,x)[:19] for x in c.get("order",c["players"])) or "Нет участников", []
     if op == "mine":
+        u = rules.entrant(c, u)
+        if not u:
+            return "Вы не попали в основной состав.", []
         for a, j, p in matches(c):
             if u in p:
                 return (
-                    f"Раунд {a + 1} · матч {j + 1} · соперник <@{p[1 - p.index(u)]}>",
+                    f"Раунд {a + 1} · матч {j + 1} · " + label(c,u) + " / " + label(c,p[1-p.index(u)]) + rules.scoreline(c,a,j,p),
                     [],
                 )
         if not c["rounds"] or u not in c["rounds"][0]:
@@ -287,9 +215,9 @@ def action(c, args, u, name, staff, now):
             else "Ждём соперника."
         ), []
     require(staff, "Доступно только штабу.")
-    require(c["phase"] in ("open", "live"))
+    require(c["phase"] in ("open", "preparing", "live"))
     if op == "cancel":
-        return "Завершить без победителя?", [
+        return f"Отменить «{c['name']}» без победителя? Игроков: {len(c['players'])}. Временные комнаты и роль будут удалены.", [
             btn("abort." + c["phase"], "Подтвердить отмену")
         ]
     if op == "abort":
@@ -299,14 +227,14 @@ def action(c, args, u, name, staff, now):
     require(c["phase"] == "live")
     if op == "result":
         return "Выберите матч", [
-            btn(f"pair.{a}.{j}", f"{a + 1}.{j} · {label(c, p[0])} / {label(c, p[1])}")
+            btn(f"pair.{a}.{j}", f"{a + 1}.{j+1} · {label(c, p[0])} / {label(c, p[1])}"[:80])
             for a, j, p in matches(c)
         ]
     a, j = map(int, rest[:2])
     pair = next((p for x, y, p in matches(c) if (x, y) == (a, j)), None)
     require(pair)
     if op == "pair":
-        return "Кто победил?", [btn(f"confirm.{a}.{j}.{v}", label(c, v)) for v in pair]
+        return "Кто победил в игре?" + rules.scoreline(c,a,j,pair), [btn(f"confirm.{a}.{j}.{v}", label(c, v)) for v in pair]
     v = rest[2]
     require(v in pair)
     if op == "confirm":
@@ -339,6 +267,22 @@ def destination(g, s):
     return ch, ""
 
 
+async def ensure_public(g, ch):
+    """Make the tournament announcement readable without changing writers."""
+    overwrites = getattr(ch, "overwrites", None)
+    if not isinstance(overwrites, dict) or not hasattr(ch, "edit"):
+        return
+    current = overwrites.get(g.default_role)
+    if current and current.view_channel is True and current.read_message_history is True:
+        return
+    updated = dict(overwrites)
+    public = copy.copy(current) if current else d.PermissionOverwrite()
+    public.view_channel = True
+    public.read_message_history = True
+    updated[g.default_role] = public
+    await ch.edit(overwrites=updated, reason="BUNKER • публичная сетка турнира")
+
+
 async def sync(g, db, buttons):
     if gate.locked():
         return
@@ -349,26 +293,37 @@ async def sync(g, db, buttons):
             return
         cid = s["channels"].get("турниры")
         if not cid:
+            if s.get("safe_install"):
+                return  # The installer owns channel creation on managed servers.
             ch = await g.create_text_channel(
-                channel_name("турниры"), category=cat, overwrites=rights(g, s, base)
+                channel_name("турниры"), category=cat,
+                overwrites=rights(g, s, base, public=True)
             )
             s["channels"]["турниры"] = ch.id
             db.save()
-            return
         c = s.get("cup")
         if not c:
             return
-        ch, problem = destination(g, s)
+        if not cid:
+            problem = ""
+        else:
+            ch, problem = destination(g, s)
         if problem:
             logging.warning("Турнир %s: %s", c["id"], problem)
             return
-        if c["phase"] == "open" and time.time() >= c["start"]:
+        await ensure_public(g, ch)
+        if not c.get("managed") and c["phase"] == "open" and time.time() >= c["start"]:
             c["registration8"] = c.get("mid", 0)
             start(c, db.online)
             db.save()
         phase = c["phase"]
+        revision = c.get("revision",0)
+        checkin = phase=="open" and 0<c["start"]-time.time()<=600
+        winner = c["rounds"][-1][0] if phase=="done" else None
+        awarded = bool(winner and all(s.get("cup_honours",{}).get(u)==c["id"] for u in rules.champions(c)))
         stamp = hashlib.sha256(
-            repr((DESIGN_VERSION,c["id"], phase, c["players"], c["rounds"], ch.id)).encode()
+            repr((DESIGN_VERSION,BRACKET_VERSION,c["id"],phase,c["players"],c["rounds"],ch.id,revision,
+                  checkin,c.get("fault"),c.get("step"),awarded,c.get("cleaned"))).encode()
         ).hexdigest()
         if stamp != c.get("stamp"):
             title = d.utils.escape_markdown(c["name"])
@@ -376,21 +331,53 @@ async def sync(g, db, buttons):
             head = {
                 "open": "Регистрация открыта",
                 "live": "Турнир начался",
+                "preparing": "Подготовка комнат",
                 "done": "Турнир завершён",
                 "short": "Недостаточно игроков",
                 "cancelled": "Турнир отменён",
             }[phase]
-            text = f"🏆 **{title}** · {head}\n<t:{c['start']}:F> · {info}"
+            text = f"🏆 **{title}** · {rules.format_name(c)} · {head}\n<t:{c['start']}:F> · {info}"
+            if c.get("host") and phase in ("open","live"):
+                mode = "командные" if c.get("teamSize",1)>1 else "личные" if c.get("mode")=="personal" else "по матчам"
+                text += f"\nВедущий <@{c['host']}> · Комнаты {mode}"
+            if c.get("fault"):
+                text+="\n⚠ "+c["fault"][:180]
             if phase == "open":
+                if c.get("teamSize",1)>1:
+                    text+=f"\nДо {c['size']} команд. " + ("Капитаны собирают состав через «Моя команда»." if c.get("captainTeams") else "Автоматическое распределение.")
+                if c.get("reserve"):
+                    text+=f"\nДополнительных мест в резерве — {c['reserve']}."
+                if c.get("checkin"):
+                    text+="\nГотовность обязательна. Подтвердите её в последние 10 минут до старта."
+                if any(c.get("rewards",{}).values()):
+                    r=c["rewards"]
+                    text+=f"\nКаждому победителю — {r['bp']} BP, {r['xp']} XP, {r['scrap']} скрапа."
+                if checkin:
+                    text+=f"\nНажмите «Я готов» · Подтвердили {len(c.get('ready',[]))} из {len(c['players'])}."
                 text += f"\nПауза между изменениями — {c['delay']} сек. На старте снимается объявление регистрации."
+            if phase == "live":
+                if c.get("paused"):
+                    text+="\n⏸ Пауза. Результаты временно не принимаются."
+                elif c.get("managed"):
+                    text+="\nОткройте «Мой матч», чтобы перейти в голосовой канал."
+                text += "\nСетка, пары и счёт показаны в GIF ниже."
             if phase == "done":
-                text += "\nПобедитель — <@" + c["rounds"][-1][0] + ">"
+                text += "\n🏆 " + label(c,winner) + " · " + " ".join(f"<@{u}>" for u in rules.champions(c))
+                if c.get("bronzeWinner"):
+                    text += "\n🥉 " + d.utils.escape_markdown(label(c,c["bronzeWinner"]))
+                if awarded:
+                    text+=" · 🏆 Победитель турнира"
+                if c.get("cleanup_at") and not c.get("cleaned"):
+                    text+=f"\nТурнирные каналы будут удалены <t:{c['cleanup_at']}:R>."
             opts = controls(c)
             file = d.File(
                 io.BytesIO(await render_budget.render(picture, copy.deepcopy(c))),
                 filename="arena.gif",
             )
-            if c["phase"] != phase:
+            if (s.get("cup") is not c or c["phase"] != phase or c.get("revision",0)!=revision
+                    or s["channels"].get("турниры") != ch.id
+                    or (phase=="open" and not c.get("fault") and time.time() >= c["start"])):
+                file.close()
                 return
             v = buttons(*opts)
             if c["mid"]:
@@ -413,17 +400,31 @@ async def sync(g, db, buttons):
                 mentions = d.AllowedMentions(
                     users=False, everyone=False, roles=roles, replied_user=False
                 )
-                msg = await ch.send(
+                slot="register" if phase=="open" else "bracket"
+                recovering=f"{ch.id}/{slot}" in c.get("sending",{})
+                msg = await deliver(db,c,ch,slot,
                     " ".join("<@&%d>" % r.id for r in roles) + "\n" + text,
                     file=file,
                     view=v,
                     allowed_mentions=mentions,
                 )
+                if phase=="open" and c["phase"]!="open":
+                    c["registration8"]=msg.id
+                    db.save()
+                    return
                 c.update(mid=msg.id, pinged=True)
+                if recovering:
+                    # Recovered after a restart. The stored post may predate the current revision.
+                    stamp=None
             c["stamp"] = stamp
             db.save()
         if c.get("clean") is False and c["mid"] and phase in ("live", "done"):
-            await ch.fetch_message(c["mid"])
+            try:
+                await ch.fetch_message(c["mid"])
+            except d.NotFound:
+                c.update(mid=0,stamp=None)
+                db.save()
+                return
             await ch.purge(
                 limit=100,
                 before=d.Object(id=c["mid"]),

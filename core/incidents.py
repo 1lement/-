@@ -9,6 +9,7 @@ def record(b, i, k, exc):
             "CREATE TABLE IF NOT EXISTS errors(code TEXT PRIMARY KEY, ts INTEGER, actor INTEGER, operation TEXT, detail TEXT)"
         )
         sql.execute("DELETE FROM errors WHERE ts<?", (time.time() - 14 * 86400,))
+        sql.execute("CREATE INDEX IF NOT EXISTS errors_time11 ON errors(ts)")
         detail = (
             type(exc).__name__ + " • " + str(exc)[:400]
             if isinstance(exc, ValueError)

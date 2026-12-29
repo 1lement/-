@@ -75,6 +75,19 @@ async def run():
             except RuntimeError:pass
             else:raise AssertionError
         assert call()['wipe']==date+100
+        b.s.update(safe_install=True,installation_sections=['hq','wipe_center'],installation_disabled=['events'])
+        task=dict(title='Камень',owner='88',target=5000,done=1000)
+        opts=dict(wipe=date+100,revision=3)
+        reject(lambda:call('plan',**opts,objectives=[dict(task,owner='9999')]))
+        reject(lambda:call('plan',**opts,objectives=[dict(task,done=5100)]))
+        saved=call('plan',**opts,objectives=[task])
+        assert saved['plan']['progress']==20
+        assert saved['plan']['objectives'][0]['name']=='Member'
+        b.s['installation_sections']=['hq','events']
+        reject(lambda:call())
+        assert b.s['plan08']['objectives'][0]['done']==1000
+        b.s['installation_sections']=['hq','wipe_center']
+        assert call()['plan']['progress']==20
         access.DB.close()
         await host.close()
     print('OK · legacy date, Discord, permissions, isolation, archive, rollback')

@@ -1,5 +1,5 @@
-from PIL import Image, ImageDraw, ImageOps, ImageSequence
-from ..cogs.art import write, font
+from PIL import Image, ImageDraw
+from ..cogs.art import write
 from ..cogs.art import motion
 import math, io, hashlib, functools, re
 
@@ -95,32 +95,34 @@ def render(n, title, date, lines, color, opening=False):
 
 @functools.lru_cache(2)
 def gate(ok):
+    """Modern guest cards. The journal renderer below intentionally stays old."""
+    from .art import render as cinematic
     if ok:
-        return render(
-            5,
-            "Гостевая зона",
-            "КПП    /    ДОСТУП ОТКРЫТ",
+        return cinematic(
+            0,
+            "ГОСТЕВАЯ ЗОНА",
             [
+                "КПП  /  ДОСТУП ОТКРЫТ",
                 "Роль  Гость",
-                "# общение  Чат для гостей и клана",
-                "Создать  Войти и открыть свой войс",
+                "Чат  Для гостей и клана",
+                "Войти  Открыть свой войс",
             ],
-            G,
-            True,
+            winter=True,
+            kind_override="gate",
         )
-    return render(
+    return cinematic(
         9,
-        "Правила Бункера",
-        "КПП    /    ГОСТЕВОЙ ДОПУСК",
+        "ПРАВИЛА БУНКЕРА",
         [
-            "01   Без оскорблений, травли и унижений.",
-            "02   Без угроз и дискриминации.",
-            "03   Без порнографии и сцен жестокости.",
-            "04   Не публикуй чужие личные данные.",
-            "05   Без спама, рекламы и массовых упоминаний.",
-            "Соблюдай правила сообщества Discord.",
+            "КПП  /  ГОСТЕВОЙ ДОПУСК",
+            "01  Без оскорблений и травли",
+            "02  Без угроз и дискриминации",
+            "03  Без публикации чужих данных",
+            "04  Без спама и рекламы",
+            "05  Соблюдайте правила Discord",
         ],
-        A,
+        winter=True,
+        kind_override="gate",
     )
 
 

@@ -133,6 +133,35 @@ async def run():
             await call(op="apply",token=plan["token"])
             assert list(objects)==[100,101] and "обновления" not in s["channels"]
             assert list(Path("data").glob("snapshot-*/server.json"))
+            s["cool04"]=0
+            s["cats"]["КПП"]=9999
+            g.features=[]
+            s["channels"]["вступить-в-клан"]=8888
+            s["roles"].update({name:200+i for i,name in enumerate(wizard.policy.REQUIRED["clan"]["roles"])})
+            g.get_role=lambda rid:Role(g,rid) if rid else None
+            b.publish=AsyncMock()
+            plan=await call(selected=["clan"])
+            assert "Создать • КПП" in plan["lines"] and s["cats"]["КПП"]==9999
+            await call(op="apply",token=plan["token"])
+            assert s["cats"]["КПП"] in objects and s["channels"]["вступить-в-клан"] in objects
+            old=set(objects)
+            b.deactivate_panel=AsyncMock()
+            s["cool04"]=0
+            plan=await call(kind="fresh",selected=["wipe_center"])
+            assert old==set(objects)
+            await call(op="apply",token=plan["token"])
+            assert old<=objects.keys() and s["channels"]["управление"] not in old
+            b.deactivate_panel.assert_any_await(g,"управление")
+            assert s["channels"]["вайпы"] in objects and "сборы" not in s["channels"]
+            assert "КПП" not in s["cats"] and "events" in s["installation_disabled"]
+            s["cool04"]=0
+            i=N(guild=g,user=N(id=g.owner_id),channel_id=101)
+            with patch.object(b.console8,'ask',new_callable=AsyncMock) as ask, patch.object(b,'reply',new_callable=AsyncMock):
+                await b.console8.setup_wizard(b,i,['minimal'],None,False)
+                token=ask.await_args.args[3]
+                await b.console8.setup_wizard(b,i,['minimal'],token,True)
+                assert s['installation_sections']==['hq']
+            await call(400,op="apply",token=plan["token"])
         await host.detach(g.id)
         print("OK • bootstrap, preview, scope, tariff, retry, cooldown, owned IDs, backup")
 

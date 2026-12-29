@@ -485,8 +485,11 @@ async def route(b, i, k, args, x, confirmed):
         s["archive"]["Вайп " + str(now)] = [
             [uid, p["bp"]] for uid, p in s["users"].items()
         ]
-        if reset:
-            for p in s["users"].values():
+        from ..core.progress import capture_wipe
+        now = int(time.time())
+        for p in s["users"].values():
+            capture_wipe(p, now)
+            if reset:
                 p["bp"] = 0
         s["season9"] = now
         b.db.save()
@@ -494,7 +497,7 @@ async def route(b, i, k, args, x, confirmed):
             "Новый период. " + ("BP обнулены. " if reset else "BP сохранены. ") + status
         )
     if k == "comms_lock":
-        return await comms(b, i)
+        return await comms(b, i, args[0] if args else "toggle")
     e = s["events"].get(args[0])
     b.check(e and not e["closed"] and e["end"] > now, "Сбор закрыт. Откройте архив.")
     if k == "squad":
@@ -540,6 +543,14 @@ async def radio_off(b, g):
     session = b.s.get("radio")
     if not session:
         return
+    if session.get("mode") == "member":
+        release = b.s.setdefault("radio_release", {})
+        release.update({uid: True for uid in session["muted"]})
+        b.s.pop("radio", None)
+        b.db.save()
+        await radio_restore(b, g)
+        b.journal.emit("actions", "Связь восстановлена", f"Канал  <#{session['cid']}>")
+        return
     c = g.get_channel(session["cid"])
     if c:
         fresh = await g.fetch_channel(c.id)
@@ -556,63 +567,124 @@ async def radio_off(b, g):
     b.journal.emit("actions", "Связь восстановлена", f"Канал  <#{session['cid']}>")
 
 
-async def comms(b, i):
-    g = i.guild
-    c = getattr(i.user.voice, "channel", None)
-    async with radio_lock:
-        if b.s.get("radio"):
-            b.check(
-                ac.privileged(b.s,i.user) or b.s["radio"]["actor"] == i.user.id,
-                "Завершить может командир сессии или Лидер.",
-            )
-            await radio_off(b, g)
-            return await b.reply(i, "Связь восстановлена.")
-        b.check(
-            isinstance(c, d.VoiceChannel) and c.id in b.eligible(g),
-            "Войдите в клановый голосовой канал.",
-        )
-        b.check(
-            c.permissions_for(g.me).manage_roles,
-            "Выдайте боту управление разрешениями этого канала.",
-        )
-        ow = c.overwrites
-        old = {}
-        targets = (
-            {g.get_role(uid) for uid in ac.external_ids(b.s)}
-            | set(ow)
-            | {g.default_role, i.user, g.me}
-            | {g.get_role(rid) for rid in ac.all_ids(b.s,l.staff)}
-        )
-        for target in targets:
-            if not target:
+async def radio_restore(b, g, only=None):
+    release = b.s.get("radio_release", {})
+    for uid in list(release):
+        if only is not None and str(only) != uid:
+            continue
+        m = g.get_member(int(uid))
+        if not m:
+            release.pop(uid, None)
+        elif not getattr(m, "voice", None) or not m.voice.channel:
+            continue
+        else:
+            # A separate disciplinary mute must never be cleared here.
+            sanctioned = any(str(z.get("uid")) == uid and z.get("kind") == "voicemute"
+                             and z.get("active") for z in b.s.get("discipline", {}).values())
+            try:
+                if m.voice.mute and not sanctioned:
+                    await m.edit(mute=False, reason="БУНКЕР • завершение радиодисциплины")
+            except d.HTTPException:
                 continue
-            if isinstance(target, d.Role):
-                speak = target.id in set(
-                    ac.all_ids(b.s,l.staff)
-                ) | ac.external_ids(b.s)
-            else:
-                speak = target == g.me or ac.level(b.s, target) >= 2
-            p = ow.setdefault(target, d.PermissionOverwrite())
-            if p.speak != speak:
-                old[str(target.id)] = [p.speak, speak]
-                p.speak = speak
-        b.s["radio"] = dict(
-            cid=c.id, old=old, actor=i.user.id, end=int(time.time()) + 300
-        )
+            release.pop(uid, None)
         b.db.save()
-        try:
-            await c.edit(overwrites=ow, reason="БУНКЕР • радиодисциплина")
-        except Exception:
-            b.s["radio"]["end"] = 0
-            b.db.save()
-            raise
+
+
+async def radio_mute_member(b, c, session, m):
+    if (str(m.id) in session["muted"] or m.id == session["actor"]
+            or ac.radio_protected(b.s, m) or not m.voice
+            or m.voice.channel != c or m.voice.mute
+            or str(m.id) in b.s.get("radio_release", {})):
+        return "skip"
+    if m.top_role >= c.guild.me.top_role:
+        return "failed"
+    uid = str(m.id)
+    session["muted"].append(uid)
+    b.db.save()
+    try:
+        await m.edit(mute=True, reason="БУНКЕР • радиодисциплина")
+    except d.HTTPException:
+        session["muted"].remove(uid)
+        b.db.save()
+        return "failed"
+    return "muted"
+
+
+def radio_minutes(s):
+    return max(1, min(30, int(s.get("radio_settings", {}).get("minutes", 5))))
+
+
+async def comms(b, i, action="toggle"):
+    g = i.guild
+    c = getattr(getattr(i.user, "voice", None), "channel", None)
+    b.check(ac.radio_operator(b.s, i.user), "Нет разрешения на радиодисциплину.")
+    b.check(action in ("toggle", "mute", "unmute"), "Неизвестное действие.")
+    await private_window.defer(i, ephemeral=True, thinking=True)
+    async with radio_lock:
+        session = b.s.get("radio")
+        if session:
+            b.check(
+                action != "mute", "Радиодисциплина уже активна. Сначала снимите мут."
+            )
+            b.check(ac.privileged(b.s, i.user) or session["actor"] == i.user.id
+                    or (c and c.id == session["cid"])
+                    or getattr(getattr(i.user, "guild_permissions", None), "administrator", False),
+                    "Снять мут может командир, Лидер или разрешённый сотрудник в этом войсе.")
+            await radio_off(b, g)
+            wait = len(b.s.get("radio_release", {}))
+            return await b.reply(i, "Связь восстановлена." + (f" Ожидают восстановления: {wait}." if wait else ""))
+        if action == "unmute":
+            await radio_restore(b, g)
+            return await b.reply(i, "Активного массового мута нет.")
+        b.check(
+            isinstance(c, d.VoiceChannel) and c != g.afk_channel,
+            "Войдите в обычный голосовой канал сервера (не АФК).",
+        )
+        b.check(
+            c.permissions_for(g.me).mute_members,
+            "Выдайте боту право «Отключать микрофон участникам» в этом голосовом канале.",
+        )
+        minutes = radio_minutes(b.s)
+        session = dict(mode="member", cid=c.id, muted=[], actor=i.user.id, end=int(time.time())+minutes*60)
+        b.s["radio"] = session
+        b.db.save()
+        counts = {"muted":0, "skip":0, "failed":0}
+        for m in list(c.members):
+            counts[await radio_mute_member(b,c,session,m)] += 1
+        b.journal.emit("actions", "Радиодисциплина", f"Канал <#{c.id}> • мут {counts['muted']} • ошибок {counts['failed']}")
         return await b.reply(
-            i, "Тишина в " + c.name + " на 5 минут. Повторите /comms_lock для отмены."
+            i, f"Радиодисциплина в #{c.name} на {minutes} мин. Замучено: {counts['muted']}; пропущено: {counts['skip']}; ошибок: {counts['failed']}."
+            + (" Проверьте права и высоту роли бота." if counts["failed"] else ""),
+            ["comms_lock.unmute|Снять мут"]
         )
 
 
 async def voice(b, m, before, after):
     session = b.s.get("radio")
+    if m.guild.id != b.s.get("guild") or before.channel == after.channel:
+        return
+    if session and session.get("mode") == "member":
+        async with radio_lock:
+            if b.s.get("radio") is not session:
+                await radio_restore(b, m.guild, m.id)
+                return
+            if getattr(before.channel, "id", None) == session["cid"]:
+                if m.id == session["actor"]:
+                    await radio_off(b, m.guild)
+                    return
+                uid = str(m.id)
+                if uid in session["muted"]:
+                    session["muted"].remove(uid)
+                    b.s.setdefault("radio_release", {})[uid] = True
+                    b.db.save()
+            await radio_restore(b, m.guild, m.id)
+            if (getattr(after.channel, "id", None) == session["cid"]
+                    and session["end"] > time.time()):
+                await radio_mute_member(b, after.channel, session, m)
+        return
+    if str(m.id) in b.s.get("radio_release", {}):
+        async with radio_lock:
+            await radio_restore(b, m.guild, m.id)
     if (
         session
         and m.guild.id == b.s["guild"]
@@ -798,6 +870,9 @@ async def pulse(b):
                 if r and r["end"] <= time.time():
                     async with radio_lock:
                         await radio_off(b, g)
+                if b.s.get("radio_release"):
+                    async with radio_lock:
+                        await radio_restore(b, g)
                 if Path("data/restarted").exists() and g.owner:
                     await g.owner.send(
                         "БУНКЕР перезапущен. "
@@ -836,7 +911,7 @@ def register(b):
             action = {"raid-alert":"alarm","factory_reset":"wipe","staff_roles":"extroles",
                       "unblacklist":"unblack9","Открыть досье":"Открыть_досье"}.get(name,name)
             override = ac.decision(b.s,i.user,action)
-            if override is False:
+            if override is False and not (name == "comms_lock" and ac.radio_operator(b.s,i.user)):
                 raise ValueError("Это действие закрыто матрицей полномочий.")
             if required == "OWNER" and (i.user.id != i.guild.owner_id and not ac.technician(b.s,i.user)):
                 raise ValueError(
@@ -850,6 +925,7 @@ def register(b):
                 and not (
                     ac.raid_lead(b.s, i.user) and name in ("raid-alert", "comms_lock")
                 )
+                and not (name == "comms_lock" and ac.radio_operator(b.s, i.user))
             ):
                 raise ValueError(
                     "Недостаточно прав. Откройте /guide и уточните должность у Лидера."

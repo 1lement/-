@@ -77,7 +77,7 @@ class Gateway(d.Client):
             if i.guild:
                 if not licenses.allowed(i.guild.id):
                     return await i.response.send_message("Доступ временно закрыт. Свяжитесь с 1lement.",ephemeral=True)
-                setup = i.type == d.InteractionType.application_command and (i.data or {}).get("name") == "setup"
+                setup = i.type == d.InteractionType.application_command and (i.data or {}).get("name") in ("setup","reinstall")
                 if setup:
                     await i.response.defer(ephemeral=True, thinking=True)
                 try:
@@ -88,6 +88,7 @@ class Gateway(d.Client):
                     logging.exception("Запуск мастера %s", i.guild.id)
                     return await i.followup.send("Не удалось запустить мастер. Проверьте доступ бота и повторите /setup.", ephemeral=True)
                 if i.type==d.InteractionType.application_command:
+                    licenses.refresh_expired(app,i.guild.id)
                     licenses.command()
                 await type(self.tree)._call(app.tree, i)
 
@@ -110,7 +111,10 @@ class Gateway(d.Client):
         b.register()
         migration = importlib.import_module("clan_" + str(g.id) + ".migrate")
         migration.upgrade(b, b.config["schema"])
-        if b.s.get("guild"):
+        from bunker_installation import migrate_selection, recover_operations
+        migrate_selection(b.s)
+        interrupted = recover_operations(b.s)
+        if b.s.get("guild") or interrupted:
             b.db.save()
         for command in list(tree.get_commands()):
             if not b.community.enabled(b, command.name):
@@ -159,6 +163,7 @@ class Gateway(d.Client):
 
     async def on_ready(self):
         licenses.initialize(self)
+        licenses.mark_connections(self.guilds)
         if not hasattr(self,"studio_task") or self.studio_task.done():
             import bunker_studio
             self.studio_task=asyncio.create_task(bunker_studio.worker(self))
@@ -194,6 +199,7 @@ class Gateway(d.Client):
 
     async def on_guild_join(self, g):
         licenses.activate_basic(g)
+        licenses.mark_connections([g])
         await self.load(g)
         if g.owner and g.id in self.apps and not self.apps[g.id].s.get("ready"):
             try:
@@ -302,6 +308,8 @@ class Gateway(d.Client):
             b = possible[0]
         if b and licenses.allowed(b.bot.guilds[0].id) and event in b.bot.events:
             try:
+                if event=="on_interaction":
+                    licenses.refresh_expired(b,b.bot.guilds[0].id)
                 await b.bot.events[event](*args)
             except Exception:
                 await b.bot.events["on_error"](event, *args)
@@ -320,15 +328,16 @@ EVENTS = set(
 
 
 def run():
-    import getpass
+    from core.process_lock import exclusive
 
     os.chdir(ROOT)
     Path("data").mkdir(exist_ok=True)
-    if os.name == "nt":
-        import msvcrt
+    with exclusive("data/process.lock"):
+        return _run_locked()
 
-        guard = open("data/process.lock", "a+b")
-        msvcrt.locking(guard.fileno(), msvcrt.LK_NBLCK, 1)
+
+def _run_locked():
+    import getpass
     from logging.handlers import TimedRotatingFileHandler
 
     logging.basicConfig(
@@ -344,6 +353,8 @@ def run():
         p.read_text(encoding="utf-8-sig").strip() if p.exists() else ""
     )
     if not token:
+        if not sys.stdin or not sys.stdin.isatty():
+            sys.exit("Задайте DISCORD_TOKEN перед запуском без терминала.")
         token = getpass.getpass("Токен нового приложения Discord: ").strip()
         if not token:
             sys.exit(2)

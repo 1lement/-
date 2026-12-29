@@ -110,14 +110,11 @@ def binding_patch(b, g, changes, keys):
             raise web.HTTPBadRequest(text="Повтор или неверный ID роли.")
         for raw in values:
             rid = int(raw)
+            if rid in (s.get("cup_title_id"),(s.get("cup") or {}).get("temp_role"),*s.get("cup_tier_ids",{}).values()):
+                raise web.HTTPBadRequest(text="Турнирные роли зарезервированы для соревнований.")
             role = g.get_role(rid)
             if not role or rid == g.id or role.managed or role == g.default_role or getattr(role,"guild",g).id != g.id:
                 raise web.HTTPBadRequest(text="Недоступная или служебная роль.")
-            if raw == row["primary"]:
-                try:
-                    b.console8.verify_target(b, g, "roles", key, rid)
-                except ValueError as exc:
-                    raise web.HTTPBadRequest(text=str(exc))
             preserved.add(rid)
         for old, canonical in ALIASES.items():
             if canonical == key:
@@ -130,6 +127,11 @@ def binding_patch(b, g, changes, keys):
         extra[key] = [int(v) for v in row["extra"]]
     proposed = dict(s, roles=primary, role_links=extra)
     for key in changes:
+        if key in primary:
+            try:
+                b.console8.verify_target(b,g,"roles",key,primary[key],bindings=proposed)
+            except ValueError as exc:
+                raise web.HTTPBadRequest(text=str(exc))
         other = {ALIASES.get(k,k) for k in set(primary)|set(extra)} - {key}
         if ids(proposed,key) & (union(proposed,other) | set(s.get("external_roles",()))):
             raise web.HTTPBadRequest(text="Роль уже привязана к другой функции.")

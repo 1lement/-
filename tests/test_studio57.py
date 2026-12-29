@@ -42,6 +42,13 @@ async def run():
     await call('rules',1,'save',channel='101',kind='applications',limit=1,body='@everyone')
     await x.tick(b,g);await x.tick(b,g)
     assert chan.send.await_count==1 and not chan.send.call_args.kwargs['allowed_mentions'].everyone
+    first=s['rules57'][0].copy()
+    await call('rules',1,'save',id=first['id'],channel='101',kind='applications',limit=2,body='updated')
+    assert len(s['rules57'])==1 and s['rules57'][0]['body']=='updated'
+    assert s['rules57'][0]['id']==first['id'] and s['rules57'][0]['last']==first['last']
+    try:await call('rules',1,'save',id='unknown',channel='101',kind='applications',limit=2,body='no')
+    except web.HTTPBadRequest:pass
+    else:assert False
     try:await x.studio(b,g,1,dict(section='rules',rev=-1,op='delete'))
     except web.HTTPConflict:pass
     else:assert False

@@ -106,6 +106,17 @@ async def studio(b,g,uid,d):
     if not isinstance(section,str) or section not in rights:raise web.HTTPForbidden()
     op=d.get('op','read')
     warning=''
+    if section=='history' and op=='read':
+        import bunker_service
+        return await bunker_service.read_journal(b,g,d)
+    if section=='copies' and op=='database':
+        require(s.get('guild')==g.id and d.get('rev')==s.get('rev8',0) and not b.busy and not b.lock.locked() and not s.get('rebuild'),'Обновите страницу или дождитесь завершения операции.')
+        require(time.time()-s.get('manual11',0)>=300,'Между копиями должно пройти 5 минут.')
+        await b.health8.backup(b,g,None)
+        s['manual11']=int(time.time())
+        b.db.save()
+        b.health8.log(b,g,uid,'Резервная копия','Проверена')
+        return dict(ok=True)
     if op!='read':
         if d.get('rev')!=s.get('rev8',0) or b.busy or b.lock.locked() or b.answers76.cases.locked() or 'rebuild' in s:
             raise web.HTTPConflict()
@@ -118,16 +129,23 @@ async def studio(b,g,uid,d):
             import bunker_config
             from copy import deepcopy
             state=bunker_config.snapshot(b,g)
-            groups=tuple(k for k in ('clan','voice','logmode','moderation','support','xp','rates','guard','rooms','greetings','questions','plus') if k in state['config'])
+            groups=tuple(k for k in ('clan','voice','logmode','moderation','support','xp','rates','guard','rooms','greetings','questions','plus','squad') if k in state['config'])
             copies=s.get('copies57',[])
             current={k:deepcopy(state['config'][k]) for k in groups}
-            if v.get('restore'):
+            if 'hours' in v:
+                require(type(v['hours']) is int and v['hours'] in (6,12,24,48))
+                patch.update(hours11=v['hours'],keep11=number(v.get('keep'),2,30))
+            elif 'portable' in v:
+                import bunker_service
+                patch.update(bunker_service.portable_patch(b,g,state,v))
+            elif v.get('restore'):
                 group=v.get('group')
                 require(group in groups)
                 selected=next((x for x in copies if x['id']==v['restore']),None)
                 require(selected and group in selected['config'] and state['version']==v.get('version'),'Снимок или настройки изменились.')
                 patch.update(bunker_config.changes(b,g,dict(group=group,version=state['version'],value=selected['config'][group])))
-            patch['copies57']=[dict(id=secrets.token_hex(6),ts=int(time.time()),config=current),*copies][:4]
+            if 'hours' not in v:
+                patch['copies57']=[dict(id=secrets.token_hex(6),ts=int(time.time()),config=current),*copies][:4]
         elif section=='rights':
             key=string(v.get('key'),21)
             require(key[1:].isdecimal() and key[0] in 'ur')
@@ -153,15 +171,23 @@ async def studio(b,g,uid,d):
             if op=='delete':
                 rows=[r for r in rows if r['id']!=v.get('id')]
             else:
-                require(len(rows)<12 and v.get('kind') in ('daily','applications','voice','meeting','tickets','wipe','trial_end','leave_end'))
+                editing=v.get('id')
+                old=next((r for r in rows if r['id']==editing),None)
+                require(editing is None or old is not None,'Правило не найдено. Обновите список.')
+                require((old is not None or len(rows)<12) and v.get('kind') in ('daily','applications','voice','meeting','tickets','wipe','trial_end','leave_end'))
                 action=v.get('action','channel')
                 require(action in ('channel','journal'),'Недопустимое действие.')
                 c=channel(g,v.get('channel')) if action=='channel' else None
                 require(not c or c.id!=s['channels'].get('обновления'))
                 days=v.get('days',list(range(7)))
                 require(isinstance(days,list) and 1<=len(days)<=7 and all(type(n) is int and 0<=n<=6 for n in days),'Выберите дни недели.')
-                rows=[*rows,dict(id=secrets.token_hex(5),kind=v['kind'],channel=str(c.id) if c else '',action=action,limit=number(v.get('limit'),0 if v['kind']=='daily' else 1,23 if v['kind']=='daily' else 10080 if v['kind'] in ('meeting','wipe','trial_end','leave_end') else 1000),body=string(v.get('body'),1200),days=days,
-                                 members=number(v.get('members',0),0,10000000),cooldown=number(v.get('cooldown',5),5,1440))]
+                rule=dict(id=editing or secrets.token_hex(5),kind=v['kind'],channel=str(c.id) if c else '',action=action,limit=number(v.get('limit'),0 if v['kind']=='daily' else 1,23 if v['kind']=='daily' else 10080 if v['kind'] in ('meeting','wipe','trial_end','leave_end') else 1000),body=string(v.get('body'),1200),days=days,
+                                 members=number(v.get('members',0),0,10000000),cooldown=number(v.get('cooldown',5),5,1440))
+                if old is not None:
+                    # Keep delivery timestamps so edits cannot bypass notification cooldowns.
+                    rows=[dict(r,**rule) if r is old else r for r in rows]
+                else:
+                    rows=[*rows,rule]
             patch['rules57']=rows
         elif section in ('leave','interviews'):
             key=string(v.get('key'),30)
@@ -201,13 +227,14 @@ async def studio(b,g,uid,d):
     if section=='copies':
         import bunker_config
         state=bunker_config.snapshot(b,g)
+        import bunker_service
+        out.update(bunker_service.inventory(b,g,state))
         out.update(version=state['version'],copies=[dict(id=x['id'],ts=x['ts'],changed=[k for k,v in x['config'].items() if v!=state['config'].get(k)]) for x in s.get('copies57',[])])
     if section=='rights':
         out.update(acl=s.get('acl57',{}),choices=[['u'+u,n] for u,n in roster(g)]+[['r'+str(r.id),'@'+r.name] for r in g.roles if r.id!=g.id])
     if section=='map':out.update(current=s.get('map57',{}),archives=s.get('maps57',[]))
     if section=='public':out.update(page=s.get('public57',{}))
     if section=='rules':out.update(rules=s.get('rules57',[]),channels=[[str(c.id),c.name] for c in g.text_channels if c.id!=s['channels'].get('обновления')])
-    if section=='history':out.update(log=[list(r) for r in b.journal.sql.execute('SELECT ts,actor,action FROM ops8 WHERE gid=? ORDER BY id DESC LIMIT 150',(g.id,))])
     if section in ('leave','interviews'):
         out.update(cases=[dict(key=k,name=b.nick(g,z['u']),status=z['signal'],days=z.get('days'),when=z.get('interview'),channel=str(z.get('c','')),summary=z.get('summary','')) for k,z in s['cases'].items() if not z['closed'] and z['type']==('leave' if section=='leave' else 'apply')])
         if section=='leave':out['active']=[[b.nick(g,k),p['leave']] for k,p in s['users'].items() if p.get('leave',0)>time.time()]
@@ -241,6 +268,10 @@ async def tick(b,g):
     if b.busy or b.lock.locked() or 'rebuild' in s:return
     t=int(time.time())
     for r in s.get('rules57',[]):
+        if r['kind']=='wipe':
+            from bunker_center import enabled
+            if not enabled(b):
+                continue
         if not triggered(r,s,g,t):
             if r.pop('active',None):b.db.save()
             continue

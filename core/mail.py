@@ -26,7 +26,7 @@ styles = {
 async def image(kind, lines, level=0):
     model, head, _ = styles[kind]
     try:
-        return await render_budget.render(art.render, model, head, lines, level)
+        return await render_budget.render(art.render, model, head, lines, level, winter=True)
     except Exception:
         logging.exception("ЛС без GIF • %s", kind)
         return None

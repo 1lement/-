@@ -4,7 +4,7 @@ import logging
 from ..cogs import cards as cards73
 from ..core import access as permissions73
 import re
-import asyncio, logging, sqlite3, time, io, hashlib, functools, json
+import asyncio, sqlite3, time, io, hashlib, functools, json
 from datetime import datetime
 import discord as d
 from discord.ext import tasks
@@ -126,7 +126,8 @@ class Journal:
         self.bot, self.db, self.buttons = bot, db, buttons
         self.s = db.s
         self.flags = self.s.setdefault("logging72", {})
-        self.sql = sqlite3.connect(path, isolation_level=None)
+        self.sql = sqlite3.connect(path, isolation_level=None, timeout=5.0)
+        self.sql.execute("PRAGMA busy_timeout=5000")
         self.sql.executescript(
             """create table if not exists records(id integer primary key autoincrement,t integer,title text,body text,uid integer);
   create table if not exists queue(id integer primary key autoincrement,t integer,cat text,title text,details text);
@@ -156,6 +157,9 @@ class Journal:
         if not self.enabled(cat) or not self.s.get("ready"):
             return
         try:
+            if cat in groups and self.s.get('guild') and self.sql.execute("SELECT 1 FROM sqlite_master WHERE name='ops8'").fetchone():
+                self.sql.execute("INSERT INTO ops8(gid,ts,actor,action,result,sent) VALUES(?,?,?,?,?,1)",
+                                 (self.s['guild'],int(time.time()),'бот',groups[cat],'Событие Discord',))
             self.sql.execute(
                 "insert into queue(t,cat,title,details) values(?,?,?,?)",
                 (
@@ -908,7 +912,7 @@ class Journal:
             await self.welcome(g, i.user, op == "bye", True)
         elif op == "level":
             q = dict(u=str(i.user.id), n=25, rank=4, xp=2, prize=625)
-            pic = await render_budget.render(art.render, *levelcard(g, q))
+            pic = await render_budget.render(art.render, *levelcard(g, q), winter=True)
             await deliver(
                 self.chan(g, "консоль"),
                 f"**ТЕСТ** · <@{i.user.id}> · Уровень 24 → 25 · Без начислений",

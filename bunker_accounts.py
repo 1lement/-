@@ -6,7 +6,9 @@ import aiohttp
 import bunker_access as access
 from aiohttp import web
 
-CLIENT=os.getenv("DISCORD_CLIENT_ID","1583829982092726294")
+def client_id():
+    return os.getenv("DISCORD_CLIENT_ID","1583829982092726294").strip()
+
 BASE="https://discord.com/api/v10"
 STATE="__Host-bunker-state"
 accounts={}
@@ -25,7 +27,7 @@ def cleanup(sessions):
 
 async def identify(code,redirect):
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12),raise_for_status=True) as http:
-        async with http.post(BASE+"/oauth2/token",data=dict(client_id=CLIENT,
+        async with http.post(BASE+"/oauth2/token",data=dict(client_id=client_id(),
                 client_secret=os.environ["DISCORD_CLIENT_SECRET"],grant_type="authorization_code",
                 code=code,redirect_uri=redirect)) as r:
             token=(await r.json())["access_token"]
@@ -52,7 +54,7 @@ def mount(app,domain,sessions,cookie,headers):
             raise web.HTTPTooManyRequests()
         state=secrets.token_urlsafe(32)
         pending[state]=time.monotonic()+300
-        params=urlencode(dict(client_id=CLIENT,redirect_uri=redirect,scope="identify guilds",
+        params=urlencode(dict(client_id=client_id(),redirect_uri=redirect,scope="identify guilds",
                               response_type="code",state=state))
         resp=web.HTTPFound("https://discord.com/oauth2/authorize?"+params,headers=headers)
         resp.set_cookie(STATE,state,secure=secure,httponly=True,max_age=300,samesite="Lax")
@@ -148,7 +150,8 @@ def overview(b,g):
     except (AttributeError,sqlite3.Error):
         log=[]
     from bunker_center import dashboard
-    return dict(center=dashboard(b,g,members),upcoming=upcoming,log=[list(r) for r in log],
+    from bunker_diagnostics import runtime
+    return dict(runtime=runtime(b,g),center=dashboard(b,g,members),upcoming=upcoming,log=[list(r) for r in log],
         trial=sum(b.access8.trial(s,m) for m in members) if hasattr(getattr(b,"access8",None),"trial") else None,applications=sum(z.get("type")=="apply" and not z.get("closed") for z in s.get("cases",{}).values()),
         tickets=sum(z.get("state",7)<5 for z in s.get("support_cases",{}).values()),
         voice=sum(bool(m.voice and m.voice.channel) for m in members),

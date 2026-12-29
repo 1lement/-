@@ -45,6 +45,8 @@ async def run():
             cfg.update(blockvac=True,trial=3)
             await edit("config",**cfg)
             assert s["plus"]["trial"]==3
+            s["channels"].update({"сборы":501,"Рейд":502})
+            g.get_channel={501:N(id=501),502:N(id=502)}.get
             await edit("calendar",name="Проверка",kind="Рейд",next=int(time.time())+10800,duration=60,size=24,must=True,room="Рейд",repeat=7)
             b.db.online.add("2")
             b.plus.schedule(b,int(time.time()))

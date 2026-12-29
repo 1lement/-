@@ -202,7 +202,7 @@ async def queue(b, i, notice=""):
     text = f"{notice}\nЗаявка №{key} · <@{z['u']}> · <#{z['c']}>\n" + z.get(
         "summary", "Откройте канал заявки."
     )
-    text+=plus.review(s,z)
+    text+=plus.review(b.s,z)
     v = b.buttons(f"reviewitem.{key}|Принять", f"refuse.{key}|Отклонить")
     if (
         getattr(i, "message", None)
@@ -413,6 +413,8 @@ async def route(b, i, k, args, x, confirmed):
             finished=int(time.time()),
             signal="Принят" if accept else x[0],
         )
+        if accept:
+            b.db.user(z["u"])["joined12"] = z["finished"]
         b.db.save()
         health.log(
             b,

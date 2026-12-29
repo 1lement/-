@@ -13,7 +13,10 @@ def source(i):
 
 
 async def defer(i, *, ephemeral=True, thinking=True):
-    if getattr(i.response, "type", None) == d.InteractionResponseType.deferred_channel_message:
+    if getattr(i.response, "type", None) in (
+        d.InteractionResponseType.deferred_channel_message,
+        d.InteractionResponseType.deferred_message_update,
+    ):
         return
     return await i.response.defer(ephemeral=ephemeral, thinking=False if source(i) else thinking)
 

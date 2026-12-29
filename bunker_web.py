@@ -5,11 +5,13 @@ import bunker_config as config_api
 import bunker_releases, bunker_guard
 import bunker_access as access
 import portal, bunker_accounts as accounts
+import bunker_player
 """Owner sessions are scoped to one Discord guild and this bot process."""
 import secrets
 import time
 import re
 import hashlib
+import logging
 from functools import lru_cache
 import bunker_media as media
 from pathlib import Path
@@ -19,25 +21,41 @@ assets = Path(__file__).with_name("bunker_ui")
 links, sessions = {}, {}
 cookie = "__Host-bunker"
 headers = {"Cache-Control":"no-store", "Referrer-Policy":"no-referrer",
-           "Content-Security-Policy":"default-src 'self'; img-src 'self' https://cdn.discordapp.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"}
+           "Content-Security-Policy":"default-src 'self'; img-src 'self' https://cdn.discordapp.com https://ru-wiki.rustclash.com/img/items40/ https://ru-wiki.rustclash.com/img/bb/; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"}
 
-BUILD_ID = "center08-20261226"
+API_ERROR_CODES = {
+    400: "invalid_request", 401: "auth_required", 403: "forbidden",
+    404: "not_found", 409: "conflict", 429: "rate_limited",
+    500: "internal_error", 503: "unavailable",
+}
+
+BUILD_ID = "hud12-12"
 # The checked hashes identify the UI files in the release independently of caches.
 UI_SHA256 = {
-    "field.css": "6e66f42c82ef02e7a9b2a12ce91229e0b96428e2ba49058cd42b8b15f0a61d5a",
+    "progress.js": "d49416f7d36dba827c1aa0ddcfdcb645eac7f4766f39f24fb3b93b8191290adc",
+    "progress.css": "da8e010ecb3e5d5b4ef4db161b2945343e80ec43f21e98ee49ee4b2236418f05",
+    "arena.css": "fb505ba771780b8a79b333fde6e72f3aa7d8f435b7b59e809a0a7fe696957494",
+    "arena.js": "0a12f2841f34a588f5081c9fb7b924a0774e70b32420f8e18c24b2c738ccc91a",
+    "terrain.svg": "25cf785f5e0e99d669a4d030461081578fc8aad490dc5c94d0635f206a3be7bd",
+    "drift.svg": "0dd36499b91f86bbde1a18215679e2bd32cd01df9072f000beaa8781b6da049c",
+    "tactical.css": "da26b6f7b32e5a7e17552af049aac3d3f148cb9385d9d0bca33f02a90874db29",
+    "desk.css": "21f2be986ad6eb85601ceaddaf5f1f5c0644c9f058d5801b82ea30e25b43f940",
+    "winter.js": "d053993fa8ed83b512bb15d58660d65e23371b9cceb53b4e36f1e1a3b4ac1392",
+    "desk.js": "e5f58d9a315c286c89a0436eed095c6b52f4e4beba8caf92d044f35019f9da64",
+    "field.css": "e4e78e56c80665ac38f6394022dce47668f52538412faf3c33220a33da5158fe",
     "outpost.webp": "ecb4803c9df0006e036a6ee1727fb0b41feb1e69397bbe81d2d653ff09226526",
-    "index.html": "e8bf70d9c3344876f16d6a573978d4e908ec54c17232f015961c754ceebca3d0",
+    "index.html": "f2b3300db0f80a20803f7c7f472f1077b54b2adc6dcdaf0a1642c2acc2d8a217",
     "style.css": "0323d3ece74947cd94326713e0b7b9b219f63aa56f7d82f2dd7c0ba9b961bb70",
     "deck.css": "f999a599d381fcad8bc29adaa1a839e3ae84f9fee6e12aa9ca98da2bdd879fbb",
     "studio.css": "00609d56517d26d541d6537ea466bb2167ec081a31d93ec681f4ecde0fd48241",
-    "app.js": "3dc178e35bdab45f98b53e5f2101286ff2d3389583810bcc546e6e27c816a156",
-    "account.js": "62ed234fa07f495d0a9d9f716c79c760dde090a4a23e2f2bd1f6148656417912",
-    "member.js": "9d7548e9bb11430201a498b386352ab53558194da3edc221a760b20bd1378eae",
-    "hub.js": "a5cac37220159527ebb36946aaaf1966c754b65dc52e134b2c0e80378751f177",
-    "dashboard.js": "c723d1893587516bbd2697efaaf431d2feacece988619a92dc4c55b315184dd0",
-    "manual.js": "bc01b33482e7d8c2726cb008849b16e27d00903e7456047fa52bfd42fcb3cb90",
-    "command.js": "cdeb8089e80e708651049e59fa0a50f96d012442627c907caab256b973ffc49a",
-    "studio.js": "c023f6d7d4a8934c9fa06a72154cc645cbe977b80eabc9dff9148b1a8aa8174c",
+    "app.js": "afcd6ec21b1e611c4aad7824fed1aa77e98358e4bb1dce4821514091a2180864",
+    "account.js": "89b20e7ddf70defd712e75872a31cae65cc788c7ad2d4c7fcd80229af1d89507",
+    "member.js": "a296c81e15147ed5a8365a6dbdc1b058067df1c22b5a157a9fc1bed8ffdfc675",
+    "hub.js": "1e4130d237bd5869cae6bb4908c4028460301fb04471cbcc4bd1af4c54de55ea",
+    "dashboard.js": "1613198bf811df6de97ff4cca423483425a21506ed131417e4b301e4fbc54959",
+    "manual.js": "2d087708c722266eb9a85bcbc1b7cdb220302fd73f94eb63d61dbbc3e51986fb",
+    "command.js": "1cd557ccd9ca88087909aa3dd9fb7eb32a70f5343d0e54c96fa15b726dedb9b4",
+    "studio.js": "08d6d8a31614ea471a686e2ea00f1879cb745fc59a5e9373f65bbbb9a9a8eebb",
     "bunker.webmanifest": "b0b092f4e3460ed819fcd2d4f9221c03fa0a3870ed1595853f186bde41a1ac38",
     "field-hero.png": "74874a6cc50be2afdf3cf94ada884579cdbb7548b0802626d1c25333b3786793",
     "field-hero.webp": "866a18d4449520cd77d06f56f63c41b6ebb37c76668e1890a532bfa1f24a7a92",
@@ -48,17 +66,17 @@ UI_SHA256 = {
     "latin.woff2": "f052ee44c3728dfd23aba8a4567150bc314d23903026fbb6ad089422c2df56af",
     "font.ttf": "bc0abcc660bd8b7ad3000ecb2898a27c58a29a50f7ec81652fa12e75148d09df",
     "flow.css": "1c968a9b4bb0d6ea2e53869c58b2bd411212e12b707b89b53162aea0a36a10b2",
-    "settings.js": "92bebdf5d5505672856a160045314d6a8ab234ac59aa37232bfd8486b7d15483",
-    "discord-controls.js": "92e74a8920e2ae2fb7a4fa1cb583fbdf2c33b5f44d249f3511ae065b53d17582",
+    "settings.js": "1c50cde3845c1d07a2a4ac3ba09e01bb086faee5c5e788fe92cbdc6eb9080541",
+    "discord-controls.js": "9de9873e163c04cce6253fe22b58de1173403bbaca7438f19c07347f7ea3fe40",
     "motion.js": "339fa411a5d86859220cc4348980c5f2b4f8af3fde99ac7aa30aeb77a5d99b80",
     "demo-flow.js": "08c18e2ea1e3f80f2ae57db03823e86acc907932df510b5015300c748aad017b",
-    "recruit-open.gif": "f46d15cb2f38d4b1695c4ca4a7da97fb555f1d3dff040e7fa9d0649dd25b4063",
-    "recruit-closed.gif": "6086629a6106610b0f4aa81daf83eb71d0a8481acc1ef4aad9dcb3d3a3b33be8",
+    "recruit-open.gif": "878f478342e60f465a3ed69c60cd256bc3b8dd5ca4ebb91d900e2d70a2f24473",
+    "recruit-closed.gif": "dbfc8648db9c9618c77129535d1481964248ea5635faf80d1b9df33a3024ad6f",
     "immersive.css": "9562143f17fe239f5b3e40f7b78a00deb074890aa50b615e2135b64f35911714",
-    "immersive.js": "693227d7cb040f0c51af5f3b1ce4e858d21d52304863d284c9fd51438ba7d23f",
-    "sw.js": "6cbf33a0f8f4983fa419e5b3200efe2e368c252ae83856f3e8f79898bb31841d",
-    "raid.js": "afcff6efd2e92b6193de41915c7c7facf5c72dc4d11f6792c61af8552c7677f2",
-    "network.js": "056451b99096eecf8e4fc3ef3eb6d1568a47de60d1fca30b149193957fc84853",
+    "immersive.js": "98ba4f7934f1a6c09ceb21ac7947bbe29b24575e97b48fb6f0ff680a421102f0",
+    "sw.js": "aa5f2dab78a12d043e9d432190f8127bf7f800828a0ea36c82d2c9d3995cf471",
+    "raid.js": "247ce9e73fe7f103a56233bc37aaafdaa363be6dde430c132543da966b7f772d",
+    "network.js": "ab194281ed36a7f78fd310582a38dfbb27a08be1d20101f8f493b78774115b69",
     "brand-banner.webp": "cd916de236711e2e64f871296c77ac040b462ca78067cf94419ffeb7cd06132e",
     "brand-avatar.webp": "9d43cc869a9ac7126ee5a6941bc1c0735c4b8d1385c4db4276694a3300474430",
     "app192.png": "5afc06de63dce6a964aac2ffa5b5582a1fe93e086e200459c736276b98e1abfc",
@@ -104,32 +122,6 @@ UI_SHA256 = {
     "bnkr_wipe.png": "32d29dbab39d5db8ea63c4fdeb0bc8310377fbcfdf6ac72b1b1c2044a52a785a",
     "bnkr_workbench.png": "745f8dc8727538ee81ec57c75cedfb973887e4ea713d45008d4e3beb492db3b1",
 }
-
-async def cleanup_disabled_module(bot, guild, module):
-    """Remove BUNKER panel messages for a disabled module, never Discord objects."""
-    from bunker_installation import CHANNELS
-    for name in CHANNELS.get(module,()):
-        if name!="управление" and name in bot._panel_keys:
-            await bot.deactivate_panel(guild,name)
-
-async def provision_enabled_module(bot, guild, module):
-    """Create only the selected module structure after its roles are bound."""
-    from bunker_installation import SECTION_MODULE, configured, disabled_modules
-    section = next((k for k,v in SECTION_MODULE.items() if v == module), None)
-    if not section:
-        return
-    import bunker_installation as installer
-    health = bot.health8
-    check = lambda group, uid: health.get(guild, group, uid)
-    if bot.s.get("web_first") and not installer.configured(bot.s, check, section):
-        raise web.HTTPBadRequest(text=f"Сначала привяжите существующие роли и каналы для модуля «{bot.access8.modules.get(module,module)}».")
-    selected = set(bot.s.get("installation_sections", ())) | {section}
-    await bot.setup(guild, bot.db, selected=selected)
-    bot.s["installation_sections"] = sorted(selected)
-    bot.s["installation_disabled"] = sorted(disabled_modules(selected))
-    bot.s["ready"] = True
-    bot.db.save()
-
 
 @lru_cache(maxsize=256)
 def file_hash(path, mtime_ns, size):
@@ -186,6 +178,48 @@ def mount(app, host, domain):
     expected_origin = origin(domain)
     secure = expected_origin.startswith("https://")
     cookie = "__Host-bunker" if secure else "bunker-pc"
+
+    @web.middleware
+    async def api_error_catalog(request, handler):
+        try:
+            return await handler(request)
+        except web.HTTPException as exc:
+            if not request.path.startswith("/api/"):
+                raise
+            request_id = secrets.token_hex(4)
+            code = API_ERROR_CODES.get(exc.status, "http_error")
+            logging.warning("Panel API %s %s · %s · %s", request.method, request.path, code, request_id)
+            response_headers = {
+                **headers,
+                "X-Bunker-Error-Code": code,
+                "X-Bunker-Request-ID": request_id,
+                "Cache-Control": "no-store",
+            }
+            return web.json_response(
+                {"error": {"code": code, "message": exc.text or code,
+                            "request_id": request_id, "status": exc.status}},
+                status=exc.status,
+                headers=response_headers,
+            )
+        except Exception:
+            if not request.path.startswith("/api/"):
+                raise
+            request_id = secrets.token_hex(4)
+            logging.exception("Panel API internal error · %s", request_id)
+            return web.json_response(
+                {"error": {"code": "internal_error",
+                            "message": "Внутренняя ошибка панели.",
+                            "request_id": request_id, "status": 500}},
+                status=500,
+                headers={
+                    **headers,
+                    "X-Bunker-Error-Code": "internal_error",
+                    "X-Bunker-Request-ID": request_id,
+                    "Cache-Control": "no-store",
+                },
+            )
+
+    app.middlewares.append(api_error_catalog)
     accounts.mount(app,domain,sessions,cookie,headers)
     async def build(request):
         return web.json_response(build_info(), headers=headers)
@@ -213,6 +247,25 @@ def mount(app, host, domain):
 
     app.router.add_get("/api/updates",updates)
     app.router.add_get("/api/status",status)
+    async def spectator(request):
+        import bunker_spectator
+        bunker_guard.limit(request,None)
+        gid=request.query.get("g","")
+        if not re.fullmatch(r"[1-9][0-9]{0,19}",gid):
+            raise web.HTTPNotFound()
+        b=host.apps.get(int(gid))
+        if not b or b.s.get("guild")!=int(gid) or not access.allowed(int(gid)):
+            raise web.HTTPNotFound()
+        cup=bunker_spectator.find(b.s,request.query.get("cup"),request.query.get("key"))
+        if not cup:
+            raise web.HTTPNotFound(text="Ссылка на сетку недоступна или отозвана.")
+        return web.json_response(bunker_spectator.projection(cup),headers=headers)
+    app.router.add_get("/api/spectator",spectator)
+    async def ready(request):
+        from bunker_diagnostics import readiness
+        result=readiness(host,access)
+        return web.json_response(result, status=200 if result["ready"] else 503,headers=headers)
+    app.router.add_get("/readyz",ready)
     async def identity(request):
         prune()
         sid=request.cookies.get(cookie,"")
@@ -323,11 +376,19 @@ def mount(app, host, domain):
             if not profile and owner and access.allowed(gid):
                 access.clan_auto_add(host,gid,selected.name)
                 profile=access.clan_profile_get(gid)
+            # Seed all synchronized fields before issuing the edit revision.
+            # Otherwise the first periodic telemetry update invalidates a new draft.
+            if profile and owner:
+                profile=access.clan_sync_profile(host,gid,sample=False)
             if not profile:
                 return web.json_response({},headers=headers)
             if not profile["is_public"] and not owner and not developer:
                 raise web.HTTPForbidden()
             profile["available"]=access.clan_available(host,gid)
+            if owner or developer:
+                profile['edit_revision']=access.clan_revision(profile)
+            if profile['is_public']:
+                profile['report_revision']=access.clan_revision(profile)
             return web.json_response(profile if owner or developer else access.public_clan(profile),headers=headers)
         if action=="developer" and (sid not in sessions or sid not in accounts.accounts or
                 not access.dev() or str(sessions[sid][2])!=access.dev()):
@@ -344,6 +405,11 @@ def mount(app, host, domain):
                 raise web.HTTPForbidden()
             if data.get("gid") is not None and str(g.id)!=data["gid"]:
                 raise web.HTTPConflict()
+        if action in ('directory','directory-reports'):
+            if not account:raise web.HTTPUnauthorized()
+            import bunker_network
+            handler=bunker_network.directory if action=='directory' else bunker_network.reports
+            return web.json_response(handler(uid,data),headers=headers)
         if action in ('player-ad','wipe-ready','system-health','player-moderate','analytics-export'):
             import bunker_network
             if not account and not (action=='wipe-ready' and g and str(g.id)==data.get('gid') and host.get_guild(g.id) is g):
@@ -361,6 +427,14 @@ def mount(app, host, domain):
                 result=dict(days=overview['days'])
             elif action=='player-ad':
                 result=bunker_network.player(uid,account,data)
+            elif data.get('op')=='publish':
+                import bunker_wipe_publish
+                gid=access.field(data,'gid',20)
+                if not re.fullmatch(r'[0-9]{15,20}',gid):raise web.HTTPBadRequest()
+                selected=host.get_guild(int(gid));target=host.apps.get(int(gid))
+                if not selected or not target or not manages(host,selected,uid):
+                    raise web.HTTPForbidden()
+                result=await bunker_wipe_publish.publish(target,selected,uid,data)
             else:
                 result=bunker_network.readiness(host,uid,data)
             return web.json_response(result,headers=headers)
@@ -375,6 +449,8 @@ def mount(app, host, domain):
             return web.json_response(await studio.ops(host,data),headers=headers)
         if action=="studio":
             key=data.get("gid")
+            if not isinstance(key,str) or not re.fullmatch(r"[0-9]{1,20}",key):
+                raise web.HTTPBadRequest(text="Выберите сервер Discord.")
             if account:
                 if not any(str(n)==key for n,_,_ in account["guilds"]):raise web.HTTPForbidden()
             elif not g or not manages(host,g,uid) or str(g.id)!=key or host.get_guild(g.id) is not g:
@@ -446,19 +522,26 @@ def mount(app, host, domain):
                 g=host.get_guild(int(gid))
                 if not g or not manages(host,g,uid) or not access.allowed(g.id):
                     raise web.HTTPForbidden()
-                return web.json_response(access.clan_profile_save(str(gid),str(uid),data,host),headers=headers)
+                access.check(data.get('edit_revision')==access.clan_revision(access.clan_profile_get(gid)),
+                             'Карточка изменилась. Откройте её заново перед сохранением.')
+                result=access.clan_profile_save(str(gid),str(uid),data,host)
+                result['edit_revision']=access.clan_revision(access.clan_profile_get(gid))
+                return web.json_response(result,headers=headers)
             raise web.HTTPBadRequest(text="Неверная операция.")
         if action=="clan-apply":
             if not account:
                 raise web.HTTPUnauthorized()
+            import bunker_recruitment as recruitment
             clan_gid=data.get("clan_gid")
-            message=data.get("message","")
-            return web.json_response(await access.clan_apply(host,clan_gid,str(uid),account.get("name",""),message),headers=headers)
+            if data.get("op")=="form":
+                return web.json_response(recruitment.form(host,clan_gid,str(uid)),headers=headers)
+            access.check(data.get("op")=="submit","Откройте актуальную анкету клана.")
+            return web.json_response(await recruitment.submit(host,clan_gid,str(uid),account.get("name",""),data),headers=headers)
         if action=="clan-applications":
             if not account and not (g and manages(host,g,uid)):
                 raise web.HTTPUnauthorized()
             clan_gid=data.get("clan_gid")
-            return web.json_response(access.clan_applications_list(clan_gid,str(uid),host),headers=headers)
+            return web.json_response(access.clan_applications_list(clan_gid,str(uid),host,data.get("archive")),headers=headers)
         if action=="clan-decide":
             if not account and not (g and manages(host,g,uid)):
                 raise web.HTTPUnauthorized()
@@ -524,6 +607,11 @@ def mount(app, host, domain):
                 except Exception:
                     target.s["dm_settings"]=old
                     raise
+            if action == "profile":
+                profile = bunker_player.web_view(target, selected, uid, data)
+                result = accounts.personal(target, selected, uid)
+                result["player"] = profile
+                return web.json_response(result, headers=headers)
             return web.json_response(accounts.personal(target,selected,uid),headers=headers)
         if not g:
             raise web.HTTPUnauthorized()
@@ -536,7 +624,10 @@ def mount(app, host, domain):
             sessions.pop(sid,None)
             raise web.HTTPForbidden()
         s, ac = b.s, b.access8
+        access.refresh_expired(b,g.id)
         rev = s.get("rev8",0)
+        if action=="tournaments":
+            return web.json_response(await b.cup_control.web_action(b,g,uid,data),headers=headers)
         if action=='installation':
             return web.json_response(await bunker_setup.handle(b,g,uid,data),headers=headers)
         if action=='panel-style':
@@ -583,7 +674,7 @@ def mount(app, host, domain):
                 raise web.HTTPConflict()
             return web.json_response(dict(url=portal.issue(g,actor,lambda: manages(host,g,uid))),headers=headers)
         if action in ("toggle","save","diagnostics"):
-            if data.get("rev") != rev or getattr(b,"busy",False) or "rebuild" in s or (getattr(b,"lock",None) and b.lock.locked()):
+            if data.get("rev") != rev or getattr(b,"busy",False) or "rebuild" in s or (action!="diagnostics" and getattr(b,"lock",None) and b.lock.locked()):
                 raise web.HTTPConflict()
             if action == "diagnostics":
                 return web.json_response(b.health8.inspect(b,g),headers=headers)
@@ -593,6 +684,8 @@ def mount(app, host, domain):
                     raise web.HTTPBadRequest()
                 if name in getattr(ac,"blocked",set()):
                     raise web.HTTPBadRequest(text="Модуль недоступен по тарифу. Обратитесь к 1lement.")
+                if name in s.get("installation_disabled",()):
+                    raise web.HTTPBadRequest(text="Сначала подключите раздел через мастер установки.")
                 patch = dict(disabled8={**s.get("disabled8",{}),name:ac.enabled(s,name)})
                 label = ac.modules[name]
             else:
@@ -606,23 +699,20 @@ def mount(app, host, domain):
                     label = data["group"]
             if s.get('wizard04') and 'disabled8' in patch and patch['disabled8']!=s.get('disabled8',{}):
                 raise web.HTTPBadRequest(text="Используйте мастер установки.")
-            before_modules = {k: ac.enabled(s,k) for k in ac.modules}
+            bunker_setup.stage_modules(b,g,patch)
             config_api.commit(b,g,uid,patch,label)
             if {"roles","action_roles"} & patch.keys():
                 import bunker_roles
                 bunker_roles.refresh(b,g)
-            for module, enabled in before_modules.items():
-                if enabled and not ac.enabled(s,module):
-                    await cleanup_disabled_module(b, g, module)
-                elif not enabled and ac.enabled(s,module):
-                    await provision_enabled_module(b, g, module)
+            if patch.get("module_pending"):
+                await bunker_setup.apply_modules(b,g,uid)
         elif action != "state":
             raise web.HTTPNotFound()
         return web.json_response(dict(gid=str(g.id),oauth=bool(account),guild=g.name, members=g.member_count,rev=s.get("rev8",0),plan=access.plan(g.id)['name'],
             icon=str(g.icon.url) if getattr(g,"icon",None) else None,
             wizard=bunker_setup.describe(b,g),steam=bool(portal.read(g.id)), **config_api.snapshot(b,g), modules=[[k,v,bool(ac.enabled(s,k))] for k,v in ac.modules.items()]),headers=headers)
 
-    for path in ("/","/team","/clan","/ideas","/demo","/docs","/inbox","/about","/developer","/account","/panel","/servers","/status","/updates","/ui/{asset}","/clan-top","/clan-profile","/clan-apply","/apply-bot","/players","/rust-tools"):
+    for path in ("/","/team","/clan","/ideas","/demo","/docs","/inbox","/about","/developer","/account","/panel","/servers","/status","/updates","/ui/{asset}","/clan-top","/clan-profile","/clan-apply","/apply-bot","/players","/rust-tools","/spectator"):
         app.router.add_get(path,static)
     app.router.add_get("/static/video/{file}",media.video)
     app.router.add_get("/discord",static)
@@ -635,4 +725,6 @@ def mount(app, host, domain):
     app.router.add_post("/api/{action:clan-auto-add|clan-top-active|clan-top-all|clan-set-online}",api)
     app.router.add_post("/api/{action:players|player-ad|wipe-ready|system-health|player-moderate|analytics-export}",api)
     app.router.add_post('/api/{action:installation}',api)
+    app.router.add_post('/api/{action:tournaments}',api)
+    app.router.add_post('/api/{action:directory|directory-reports}',api)
     app.router.add_post('/api/{action:panel-style}',api)

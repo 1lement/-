@@ -1,4 +1,5 @@
 from . import plus
+from . import player_menu
 from . import vault
 from ..core import window as private_window
 import render_budget
@@ -24,6 +25,7 @@ from ..cogs import mod as mod74
 from ..cogs import guests as guests
 from ..core.journal import Journal, person as person_label
 from ..cogs import tournament as arena
+from . import cup_control
 from ..cogs import music as music
 from ..core import themes as themes
 from ..cogs import raid as raid
@@ -98,7 +100,10 @@ def hq_available(item):
 
 def hq_view(items, headings=None):
     pairs = [item.split("|", 1) for item in items]
-    view = buttons(*(item for item in items if item.startswith("alarm|")))
+    direct = [item for item in items if item.startswith("alarm|")]
+    if any(key == "comms_lock" for key, _ in pairs):
+        direct.extend(["comms_lock.mute|Замутить всех", "comms_lock.unmute|Снять мут"])
+    view = buttons(*direct)
     for row, (group, (title, keys)) in enumerate(HQ_GROUPS.items(), 1):
         opts = [d.SelectOption(label=label[:100], value=key)
                 for key, label in pairs if key in keys]
@@ -149,6 +154,10 @@ def check(ok, msg="Нет доступа или действие устарел�
 
 def init(directory="data", client=None, command_tree=None):
     global db, s, bot, tree, draw, lock, journal
+    global started_at, task_errors, last_sync
+    started_at = time.monotonic()
+    task_errors = {}
+    last_sync = None
     global folder
     folder = Path(directory)
     folder.mkdir(parents=True, exist_ok=True)
@@ -575,9 +584,7 @@ _inactive_text = "BUNKER • Раздел отключён: "
 
 
 def panel_enabled(key):
-    from bunker_installation import panel_active
-    module={'терминал':'core','Музыка':'music',guests.CHAT:'guests'}.get(key)
-    return panel_active(s,key) and (not module or access8.enabled(s,module))
+    return policy04.panel_enabled(s,key,access8.blocked)
 
 
 async def deactivate_panel(g,key):
@@ -593,7 +600,9 @@ async def deactivate_panel(g,key):
             db.save()
             return
         await msg.edit(content=_inactive_text+key,view=None,allowed_mentions=d.AllowedMentions.none())
-        p['sig']='inactive';db.save()
+        p['sig']='inactive'
+        p.pop('inactive_retry',None)
+        db.save()
     except d.NotFound:
         s['panels'].pop(key,None);db.save()
     except d.HTTPException:
@@ -686,16 +695,17 @@ async def publish(c, key, card, b, content="", e=None, *, ping=None):
             card=(card[0],design["title"]+" • ШТАБ",*card[2:])
         if key=="устав" and design["rules"]:
             content=d.utils.escape_mentions(design["rules"])
-        style={};render_style={};use_gif=design['gif']
+        style={};render_style={'winter':s.get('discord_winter',True) is not False};use_gif=design['gif']
         if permanent and s.get('panel_studio',{}).get(key):
             import bunker_panel_studio
             style=bunker_panel_studio.effective(s,key,licenses.plan(c.guild.id)['name']=='Pro')
             if style:
                 # Preserve the semantic animation when changing a heading.
-                render_style=dict(accent_override=style.get('color') or None,media_data=style.get('media') or None,kind_override=art.motion.kind_for(card[0],card[1],card[2]))
+                render_style=dict(accent_override=style.get('color') or None,media_data=style.get('media') or None,kind_override=art.motion.kind_for(card[0],card[1],card[2]),winter=s.get('discord_winter',True) is not False)
                 card,b=bunker_panel_studio.apply_style(card,b,style)
                 if style.get('motion') in ('gif','text'):use_gif=style['motion']=='gif'
-        sig = hashlib.sha256(repr((art.DESIGN_VERSION,card, b, content, c.id,use_gif,style,
+        sig = hashlib.sha256(repr((art.DESIGN_VERSION,card, b, content, c.id,use_gif,style,render_style,
+            "hq-radio-v2" if key=="управление" else None,
             licenses.recruitment_open(c.guild.id) if any(x.startswith('apply|') for x in b) else None)).encode()).hexdigest()
         if (
             not e
@@ -795,6 +805,8 @@ async def publish(c, key, card, b, content="", e=None, *, ping=None):
             pin_checked=True,
             retry76=int(time.time()) + 120 if not f else 0,
         )
+        if permanent:
+            s["panels"][key]["controls"]=policy04.components(v.children)
         db.save()
         if permanent and (boards is not None or not p.get("id") or mid != p.get("id")):
             keep = next((board for board in (boards or ()) if board.id==mid),None)
@@ -915,6 +927,13 @@ async def roomrights(c, r):
     return ow
 
 
+async def apply_room(c, room, changes):
+    """Keep the live record unchanged if Discord refuses the overwrite."""
+    await c.edit(overwrites=await roomrights(c, {**room, **changes}), reason="Bunker74:room")
+    room.update(changes)
+    db.save()
+
+
 forms = {
     **mod74.forms,
     "wipeconfirm": ["Введите СБРОС и код из предупреждения"],
@@ -973,7 +992,7 @@ for k in [
 class Form(d.ui.Modal):
     def __init__(self, key):
         super().__init__(
-            title="Создать турнир • 1×1" if key == "newcup" else "БУНКЕР",
+            title="Создать турнир • БУНКЕР" if key == "newcup" else "БУНКЕР",
             custom_id="b8form:" + key,
             timeout=300,
         )
@@ -990,7 +1009,7 @@ class Form(d.ui.Modal):
                     label=x,
                     required=custom.get("required",True),
                     default={
-                        "Количество мест · 2–16": "16",
+                        arena.FIELDS[2]: "16",
                         "Пауза между ответами · 30–3600 секунд": "30",
                     }.get(x),
                     max_length=(
@@ -1055,6 +1074,8 @@ async def handle(i, key, x=None):
             k = "formats"
         bunker.guard(B, i, k)
         community.guard(B, i, k)
+        if k=="support" and not args and not running04("tickets") and s.get("support_cases"):
+            args=["existing"]
         access8.authorize(s, i, k, args)
         if k=='apply' and g:
             check(licenses.recruitment_open(g.id),"Набор в клан закрыт. Новые заявки не принимаются.")
@@ -1092,6 +1113,7 @@ async def handle(i, key, x=None):
             g
             and access8.level(s, i.user) == 2
             and k in ("formats", "desk", "review", "comms_lock")
+            and not (k == "comms_lock" and args)
             and not confirmed
         ):
             seen = s.setdefault("staff_hints", {}).setdefault(str(i.user.id), [])
@@ -1108,7 +1130,8 @@ async def handle(i, key, x=None):
                         "formats": "Выберите формат и заполните время. Сбор появится после отправки формы.",
                         "desk": "Откроется панель модерации. Наказание потребует подтверждения.",
                         "review": "Откроется очередь анкет. После решения появится следующая анкета.",
-                        "comms_lock": "Переключится ограничение голоса на пять минут.",
+                        "comms_lock": ("Бот снимет действующее ограничение голоса." if s.get("radio")
+                                       else f"Бот ограничит голос на {bunker.radio_minutes(s)} мин."),
                     }[k],
                 )
         if (
@@ -1259,9 +1282,6 @@ async def handle(i, key, x=None):
                 or k in ("stop", "cancel")
                 or k == "mdlock"
                 and args
-                or k == "cup"
-                and len(args) > 1
-                and args[1] in ("abort", "win")
             )
         ):
             result = "ожидается подтверждение"
@@ -1339,6 +1359,8 @@ async def handle(i, key, x=None):
             "accept",
         ):
             gate = answers76.cases
+        elif k in {row.split("|")[0] for row in roomkeys}:
+            gate = access8.gate("transfer", i.user.id)
         elif k in access8.hot:
             gate = access8.gate(k, i.user.id)
         else:
@@ -1480,18 +1502,9 @@ async def act(i, k, args, x):
         if k=="apply" and s.get("web_questions"):
             questions=s["web_questions"]
             check(len(x)==len(questions)+2,"Вопросы изменились. Откройте анкету ещё раз.")
+            from bunker_recruitment import custom_answer
             for idx,row in enumerate(questions,2):
-                answer=x[idx].strip()
-                if not answer and not row["required"]:
-                    answer="—"
-                elif row["kind"]=="number":
-                    check(answer.isdecimal(),"Введите число · "+row["title"])
-                elif row["kind"]=="url":
-                    from urllib.parse import urlsplit
-                    parsed=urlsplit(answer)
-                    check(parsed.scheme in ("https","http") and parsed.hostname and not any(c.isspace() for c in answer),"Нужна ссылка · "+row["title"])
-                check(answer,"Заполните поле · "+row["title"])
-                x[idx]=row["title"]+" · "+answer
+                x[idx]=row["title"]+" · "+custom_answer(row,x[idx])
         check(
             all(value.strip() for value in x),
             "Заполните все поля. Строки с одними пробелами не принимаются.",
@@ -1689,6 +1702,8 @@ async def act(i, k, args, x):
                     e["free"].append(z["u"])
         if z["type"]=="apply":
             plus.decision(s,z,k=="job",i.user.id)
+            if k == "job":
+                db.user(z["u"])["joined12"] = t
         z.update(
             closed=True,
             signal={"job": "Принят в клан", "approve": "Одобрено"}.get(k, "Закрыто"),
@@ -1739,9 +1754,10 @@ async def act(i, k, args, x):
             await c.edit(bitrate=int(x[0]) * 1000)
         if k == "region":
             await c.edit(rtc_region=None if x[0] == "auto" else x[0])
+        changes = {}
         if k in ["toggle", "hide", "talk", "video"]:
             f = {"toggle": "locked", "hide": "hidden"}.get(k, k)
-            r[f] = not r[f]
+            changes[f] = not r[f]
         if k in ["invite", "kick", "ban", "unban", "transfer"]:
             v = x[0]
             m = g.get_member(int(v))
@@ -1766,41 +1782,34 @@ async def act(i, k, args, x):
                     ),
                     "Уже есть комната",
                 )
-                r["owner"] = v
+                changes["owner"] = v
             if k == "invite" and v not in r["allowed"]:
-                r["allowed"].append(v)
+                changes["allowed"] = [*r["allowed"],v]
             if k == "ban" and v not in r["blocked"]:
-                r["blocked"].append(v)
-            if k in ["unban", "invite"] and v in r["blocked"]:
-                r["blocked"].remove(v)
+                changes["blocked"] = [*r["blocked"],v]
+            if k in ["unban", "invite", "transfer"] and v in r["blocked"]:
+                changes["blocked"] = [uid for uid in r["blocked"] if uid != v]
             if k in ["kick", "ban"] and m in c.members:
                 await m.move_to(None)
-        await c.edit(overwrites=await roomrights(c, r), reason="Bunker74:room")
+        if changes:
+            await apply_room(c, r, changes)
         live74.room(B, c, dict(z.split("|") for z in roomkeys)[k], i.user.display_name)
         return await reply(i, "Настройки применены")
-    check(u in db.online, "Требуется роль участника клана")
+    tournament_admin = k in ("newcup","cups","cup") and cup_control.manager(s,g,i.user,None if k=="newcup" else s.get("cup"))
+    check(u in db.online or tournament_admin, "Требуется роль участника клана")
     if k == "newcup":
-        check(mod)
-        old = s.get("cup")
-        check(
-            not old or old["phase"] not in ("open", "live"),
-            "Турнир уже идёт. Завершите его или отмените в канале турниров.",
-        )
-        check(
-            not arena.gate.locked(),
-            "Обновляется сетка. Повторите через несколько секунд.",
-        )
-        ch, problem = arena.destination(g, s)
-        check(not problem, problem)
-        cup = arena.create(db.uid(), x, t)
-        if old:
-            s.setdefault("cups", []).append(old)
-        s["cup"] = cup
-        db.save()
-        await arena.sync(g, db, buttons)
-        return await reply(i, "Регистрация открыта в " + ch.mention)
+        check(mod or tournament_admin)
+        async with cup_control.lock:
+            c = cup_control.create(B,g,u,x)
+        # Publish the registration card before returning the interaction. The
+        # service keeps the saved cup state and records a retry on a Discord
+        # transport failure, so this does not create a second tournament.
+        await cup_control.service(B,g)
+        return await reply(i, "Турнир сохранён. Регистрация появится в канале «турниры». "
+                           "До старта выберите серию игр. Судей и призы можно настроить в веб-панели.",
+                           [f"cup.{c['id']}.manage|Управление турниром"])
     if k == "cups":
-        check(mod)
+        check(mod or tournament_admin)
         items = s.get("cups", []) + ([s["cup"]] if s.get("cup") else [])
         return await reply(
             i,
@@ -1812,6 +1821,7 @@ async def act(i, k, args, x):
                     else {
                         "open": "Запись",
                         "live": "Идёт",
+                        "preparing": "Подготовка комнат",
                         "short": "Мало игроков",
                         "cancelled": "Отменён",
                     }[c["phase"]]
@@ -1819,12 +1829,20 @@ async def act(i, k, args, x):
                 for c in items[-12:][::-1]
             )
             or "Пока нет турниров",
+            [f"cup.{s['cup']['id']}.manage|Управление турниром"] if s.get("cup") and tournament_admin else [],
         )
     if k == "cup":
-        msg, opts = arena.action(
-            s.get("cup"), args, u, i.user.display_name, mod, time.time()
-        )
-        db.save()
+        async with cup_control.lock:
+            access8.authorize(s,i,k,args)
+            member=g.get_member(i.user.id)
+            check(member,"Участник недоступен.")
+            msg, opts = cup_control.operate(B,g,s.get("cup"),u,member.display_name,args,
+                                            cup_control.manager(s,g,member,s.get("cup")))
+        if len(args) > 1 and args[1] in ("win", "disqualify", "revert"):
+            # Move the players and rebuild the next match room before the
+            # interaction is acknowledged. The periodic service remains the
+            # recovery path if Discord is temporarily unavailable.
+            await cup_control.service(B,g,match_only=True)
         return await reply(i, msg, opts)
     if k == "archive":
         a = s["archive"]
@@ -1861,6 +1879,7 @@ async def act(i, k, args, x):
         elif vc.is_paused():
             vc.resume()
         else:
+            check(vc.is_playing(), "Сейчас ничего не воспроизводится.")
             vc.pause()
         return await reply(
             i,
@@ -1876,6 +1895,8 @@ async def act(i, k, args, x):
         return await reply(
             i, "Отпуск завершён. Начисления за активность снова доступны."
         )
+    if k == "me" and args:
+        return await player_menu.show(B, i, args)
     if k in ("me", "preview"):
         v = i.user.voice
         status = "Вне голоса"
@@ -1898,6 +1919,7 @@ async def act(i, k, args, x):
         skin = int(args[0]) if k == "preview" else p.get("skin", 3)
         check(0 <= skin < 36)
         owned = skin in p.get("owned", [3])
+        chosen, frame, profile_rows = player_menu.card(s, u, i.user.roles)
         return await reply(
             i,
             card=(
@@ -1913,18 +1935,22 @@ async def act(i, k, args, x):
                         else []
                     ),
                     f"#{db.rank(u)}   /   {p['bp']} BP   /   {p['scrap']} скрапа",
-                    f"LV {n}   {title(n)}  •  {p['xp']} XP",
+                    f"LV {n}   {chosen}  •  {p['xp']} XP",
                     f"Голос  {clock(p['sec'])}    /    Рейды  {p['raids']}",
                     f"События  {p['events']}    /    Неявки  {p['miss']}",
                     f"Контракты  {p['contracts']}",
+                    *profile_rows,
                 ],
                 0,
                 skin,
+                None,
+                None,
+                frame,
             ),
             text=themes.name(skin) if k == "preview" else "",
             b=(
                 [
-                    f"equip.{skin}|"
+                    f"equip.{skin}.{p.get('revision12', 0)}.{day(t)}|"
                     + (
                         "Применить"
                         if owned
@@ -1933,7 +1959,7 @@ async def act(i, k, args, x):
                     f"shop.{skin // 9}|К каталогу",
                 ]
                 if k == "preview"
-                else ["shop|Оформление", "steam9|Steam"]
+                else player_menu.MENU
             ),
         )
     if k in ("shop", "skin"):
@@ -1944,7 +1970,12 @@ async def act(i, k, args, x):
             themes.page(p, page),
         )
     if k == "equip":
-        themes.equip(db, u, int(args[0]))
+        if len(args) == 3 and args[1].isdigit():
+            import bunker_player
+            bunker_player.commit(B, g, u, "skin", args[0], int(args[1]), args[2])
+        else:
+            check(len(args) == 1, "Откройте каталог заново.")
+            themes.equip(db, u, int(args[0]))
         return await reply(
             i,
             "Выбрано • " + themes.name(int(args[0])),
@@ -2142,10 +2173,9 @@ async def act(i, k, args, x):
             ],
         )
     if k in ("alarm", "create"):
-        check(
-            chan(g, "сборы"),
-            "Канал «сборы» не найден. Событие не создано. Восстановите канал через /setup.",
-        )
+        room = "База" if k=="create" and args[0] in ("Сбор", "Собрание") else "Рейд"
+        problem = plus.calendar_problem(B,g,room,action=k)
+        check(not problem, problem)
         if k == "alarm":
             prev = next(
                 (
@@ -2388,11 +2418,14 @@ def account(g):
                 if not e["closed"] and e["start"] <= t:
                     e["gap"] = True
         return
-    counted = eligible(g)
-    for c in g.voice_channels:
-        if c.id in counted and c != g.afk_channel:
-            bunker.seen(B, c, t, dt)
-            db.voice(activeids(c, t), dt, t)
+    if running04("progress"):
+        counted = eligible(g)
+        for c in g.voice_channels:
+            if c.id in counted and c != g.afk_channel:
+                bunker.seen(B, c, t, dt)
+                db.voice(activeids(c, t), dt, t)
+    if not running04("events"):
+        return
     for key, e in s["events"].items():
         if e["closed"] or e["start"] > t:
             continue
@@ -2429,16 +2462,24 @@ async def tick():
     try:
         if busy:
             return
-        if running04("progress"): account(g)
+        if running04("progress") or running04("events"):
+            account(g)
         db.save()
+        task_errors.pop("Учёт",None)
     except Exception:
+        task_errors["Учёт"]=int(time.time())
         logging.exception("Учёт")
 
 
-async def guard(fn, *args):
+async def guard(fn, *args, task_key=None):
+    name = getattr(fn,"__module__","task").split(".")[-1]+"."+getattr(fn,"__name__",type(fn).__name__)
+    if task_key is not None:
+        name += " · " + str(task_key)
     try:
         await fn(*args)
+        task_errors.pop(name,None)
     except Exception:
+        task_errors[name]=int(time.time())
         logging.exception("Панель %s", fn.__name__)
         g = bot.get_guild(s["guild"])
         if g:
@@ -2452,6 +2493,12 @@ async def guard(fn, *args):
 
 
 async def maintain(c, r, t):
+    async with access8.gate("transfer",0):
+        if s["rooms"].get(str(c.id)) is r:
+            await maintain_room(c,r,t)
+
+
+async def maintain_room(c,r,t):
     people = [
         str(m.id)
         for m in c.members
@@ -2471,18 +2518,11 @@ async def maintain(c, r, t):
             s["rooms"].pop(str(c.id), None)
         return
     r.pop("empty", None)
-    if r.get("guest"):
-        people = [
-            p
-            for p in people
-            if not any(
-                z is not r and z.get("guest") and z["owner"] == p
-                for z in s["rooms"].values()
-            )
-        ]
+    owners = {z["owner"] for z in s["rooms"].values() if z is not r
+              and bool(z.get("guest")) == bool(r.get("guest"))}
+    people = [p for p in people if p not in owners and p not in r.get("blocked",())]
     if people and int(r["owner"]) not in c.voice_states:
-        r["owner"] = people[0]
-        await c.edit(overwrites=await roomrights(c, r), reason="Bunker74:room")
+        await apply_room(c,r,{"owner":people[0]})
     await roomview(c, r)
 
 
@@ -2529,6 +2569,7 @@ async def demo(g):
 
 @tasks.loop(seconds=10)
 async def update():
+    global last_sync
     g = bot.get_guild(s["guild"])
     if (
         not g
@@ -2553,13 +2594,15 @@ async def update():
                 s["backup"] = day(t)
             except Exception:
                 logging.exception("Резервная копия")
-        for key, e in list(s["events"].items()) if running04("events") else (): 
+        if running04("events") and s.get("calendar"):
+            plus.schedule(B,t,g)
+        for key, e in list(s["events"].items()) if running04("events") else ():
             if e.get("purge"):
                 await guard(events76.cleanup, B, g, key, e)
             elif not e["closed"]:
                 await guard(send_event, g, key)
                 await guard(events76.reserve, B, g, e, key)
-        if running04("tickets"): await guard(answers76.retry, B, g)
+        if running04("clan") or running04("tickets"): await guard(answers76.retry, B, g)
         for q in list(s["queue"][:5]) if running04("progress") else (): 
             if t < q.get("retry", 0):
                 continue
@@ -2575,7 +2618,7 @@ async def update():
                 s["queue"].remove(q)
                 s["queue"].append(q)
             db.save()
-        for cid, r in list(s["rooms"].items()) if running04("voice") else (): 
+        for cid, r in list(s["rooms"].items()):
             c = g.get_channel(int(cid))
             if c:
                 await guard(maintain, c, r, t)
@@ -2584,10 +2627,13 @@ async def update():
         for key in _panel_keys:
             if not panel_enabled(key):await guard(deactivate_panel,g,key)
         for name, card, b in panels(g):
-            await guard(publish, chan(g, name), name, card, b)
+            await guard(publish, chan(g, name), name, card, b, task_key=name)
         if running04("events"): await guard(events76.report, B, g)
         db.save()
+        last_sync=int(time.time())
+        task_errors.pop("Обновление",None)
     except Exception:
+        task_errors["Обновление"]=int(time.time())
         logging.exception("Обновление")
 
 
@@ -2602,8 +2648,8 @@ async def arena_loop():
         and s.get("ready")
     ):
         roster(g)
-        if access8.enabled(s, "cups"):
-            await guard(arena.sync, g, db, buttons)
+        if s.get("cup") or s.get("cup_awards"):
+            await guard(cup_control.service,B,g)
 
 
 @tasks.loop(seconds=5)
@@ -2617,8 +2663,10 @@ async def services74():
         and s.get("ready")
     ):
         await asyncio.gather(
-            guard(support.tick, B, g) if running04("tickets") else asyncio.sleep(0),
-            guard(mod74.tick, B, g) if running04("moderation") else asyncio.sleep(0),
+            guard(support.tick, B, g) if running04("tickets") or support.has_pending(s) else asyncio.sleep(0),
+            guard(mod74.tick, B, g) if running04("moderation") or any(
+                z.get("active") and z.get("end") for z in s.get("discipline",{}).values()
+            ) else asyncio.sleep(0),
             guard(core74.tick, B, g) if running04("core") else asyncio.sleep(0),
             guard(live74.flush, B, g),
             guard(live74.operations, B, g),
@@ -2774,10 +2822,10 @@ def register():
         await handle(i, "setup")
 
     @tree.command(
-        name="reinstall", description="Предпросмотр полной переустановки для владельца"
+        name="reinstall", description="Пересобрать структуру BUNKER без удаления переписки"
     )
     async def reinstall(i: d.Interaction):
-        await handle(i, "wipe")
+        await handle(i, "setup.fresh")
 
     @tree.command(name="ai", description="Персональный чат CORE")
     async def ai(i: d.Interaction):
@@ -2789,6 +2837,11 @@ def register():
 
     @bot.event
     async def on_member_join(m):
+        uid=str(m.id)
+        if m.guild.id==s.get("guild") and uid in s.get("cup_honours",{}):
+            s.setdefault("cup_awards",{}).setdefault(uid,s["cup_honours"][uid])
+            s.pop("cup_award_retry",None)
+            db.save()
         if access8.enabled(s, "welcome"):
             await journal.member(m.guild, m)
 
@@ -3060,7 +3113,7 @@ async def voice_entry(m, b, a):
     if entering:
         problem = access8.binding(s, g)
         if not problem and (
-            not community.enabled(B, "comms_lock") or not access8.enabled(s, "voice")
+            not running04("guests" if a.channel == chan(g, guests.VOICE) else "voice")
         ):
             problem = "Создание комнат отключено. Обратитесь к Лидеру."
         if not problem and busy:
@@ -3145,7 +3198,7 @@ async def voice_work(m, b, a):
     ):
         return
     zone = a.channel == chan(g, guests.VOICE)
-    if not access8.enabled(s,'voice') or zone and not s.get('guest73'):
+    if not running04("guests" if zone else "voice") or zone and not s.get('guest73'):
         return
     if zone and s.get("lock74"):
         await voice_feedback(

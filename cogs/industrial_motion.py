@@ -1,7 +1,7 @@
 """Deterministic, local Rust-inspired motion assets; no network or private data."""
 from functools import lru_cache
 from math import cos, sin, tau, pi
-from PIL import Image, ImageDraw
+from PIL import Image, ImageColor, ImageDraw, ImageFilter
 
 BG = "#151412"
 STEEL = "#36312B"
@@ -53,7 +53,36 @@ def accent(kind):
     return GREEN if kind in ("gate", "radar", "room") else AMBER if kind in ("contracts", "chart", "cup", "camp", "medal") else RED
 
 
-def draw_frame(kind, j):
+def _cinematic_backdrop(im, d, kind, j):
+    """Give every icon a compact, cinematic poster treatment.
+
+    The motion language is intentionally BUNKER-owned. It uses a dark steel
+    surface, a warm signal colour and an animated light sweep. The result stays
+    readable in Discord's small attachment preview while feeling more current
+    than a flat grid card.
+    """
+    warm = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    glow = ImageDraw.Draw(warm)
+    c = ImageColor.getrgb(accent(kind))
+    sweep = int(36 + (j / FRAMES) * 295)
+    glow.polygon(((sweep - 92, 0), (sweep - 52, 0), (sweep + 114, 350),
+                  (sweep + 74, 350)), fill=(*c, 28))
+    glow.line((28, 62, 324, 25), fill=(*c, 82), width=2)
+    glow.line((24, 306, 326, 274), fill=(255, 255, 255, 30), width=1)
+    warm = warm.filter(ImageFilter.GaussianBlur(10))
+    im.paste(warm, (0, 0), warm)
+    d = ImageDraw.Draw(im)
+    # A thin upper rail and a moving scan beam make the frame feel alive even
+    # when Discord has reduced the GIF preview size.
+    d.line((27, 29, 323, 29), fill=EDGE, width=1)
+    d.line((27, 31, 92, 31), fill=accent(kind), width=2)
+    scan = 48 + (j * 11) % 254
+    d.line((38, scan, 312, scan), fill="#ffffff18", width=1)
+    d.line((42, scan + 1, 84, scan + 1), fill=accent(kind), width=2)
+    return d
+
+
+def draw_frame(kind, j, winter=False):
     a = tau*j/FRAMES
     pulse = (1-cos(a))/2
     im = Image.new("RGB", (350,350), BG)
@@ -65,6 +94,7 @@ def draw_frame(kind, j):
     for x in range(26,330,22):
         d.line((x,25,x,324),fill=STEEL)
     d.rectangle((36,36,314,314),fill=BG,outline=STEEL,width=2)
+    d = _cinematic_backdrop(im, d, kind, j)
     for x,y in ((24,24),(326,24),(24,326),(326,326)):
         d.ellipse((x-3,y-3,x+3,y+3),fill=EDGE)
     def rect(b,fill=STEEL,outline=EDGE,width=2):
@@ -186,12 +216,33 @@ def draw_frame(kind, j):
         for x in range(90,261,34):line((x,99,x,251),"#668076",1)
         rect((111,134,239,229),None,c,3);line((111,134,239,229),c,2)
         line((101,115,249,115),WHITE,2);dot(101+int(148*pulse),115,4,WHITE)
+    # Put the light sweep above the symbol as a restrained translucent layer.
+    # This is the visual signature of the new motion language, while the
+    # low alpha keeps every status mark legible underneath it.
+    sweep = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sweep)
+    rgb = ImageColor.getrgb(c)
+    beam = int(20 + (j / FRAMES) * 350)
+    sd.polygon(((beam - 42, 34), (beam - 17, 34), (beam + 72, 314),
+                (beam + 47, 314)), fill=(*rgb, 23))
+    im.paste(sweep, (0, 0), sweep)
+    d = ImageDraw.Draw(im)
+    scan = 50 + (j * 13) % 252
+    d.line((38, scan, 312, scan), fill="#96a8b5", width=1)
     # A quiet, non-flashing progress strip makes each loop visible at small sizes.
     for k in range(FRAMES):
         x=42+k*11;d.rectangle((x,296,x+7,300),fill=c if k<=j else STEEL)
+    if winter:
+        # Snow stays on the outer frame so the functional symbol remains clear.
+        for k in range(16):
+            x = 25 + (k * 67 + j * 5) % 300
+            y = 35 + (k * 43 + j * 9) % 270
+            r = 1 if k % 3 else 2
+            d.ellipse((x-r, y-r, x+r, y+r), fill="#d9f3ff")
+        d.line((24, 20, 326, 20), fill="#d9f3ff", width=1)
     return im
 
 
-@lru_cache(maxsize=3)
-def frames(kind):
-    return tuple(draw_frame(kind,j) for j in range(FRAMES))
+@lru_cache(maxsize=6)
+def frames(kind, winter=False):
+    return tuple(draw_frame(kind,j,winter) for j in range(FRAMES))

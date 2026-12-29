@@ -73,6 +73,13 @@ async def access_checks():
         async with TestClient(TestServer(app)) as client:
             assert (await client.get('/developer')).status==403
             assert (await client.get('/developer',headers=headers)).status==200
+            cms=dict(op='home_content',**a.HOME_DEFAULTS)
+            assert (await (await client.get('/api/home-content')).json())['winter']
+            assert (await client.post('/api/developer',headers=headers,json=dict(cms,winter=False))).status==200
+            assert not (await (await client.get('/api/home-content')).json())['winter']
+            assert (await client.post('/api/developer',headers=headers,json=cms)).status==200
+            assert not a.home_content()['winter']
+            assert (await client.post('/api/developer',headers=headers,json=dict(cms,winter='false'))).status==400
             response=await client.post('/api/developer',headers=headers,json=dict(op='approve_send',gid=GID,days=30,updated=a.grant(GID)['updated']))
             assert response.status==200,await response.text()
             payload=await response.json();assert payload['delivery_ok']
@@ -84,7 +91,12 @@ async def access_checks():
             assert response.status==200,await response.text()
             assert a.grant(SECOND)['status']=='none'
             assert not a.db().execute('SELECT 1 FROM applications WHERE gid=?',(SECOND,)).fetchone()
+            try: await a.apply(host,int(UID),account,dict(form,gid=SECOND),'bunker.test')
+            except web.HTTPBadRequest as exc: assert 'Повторная заявка' in exc.text
+            else: raise AssertionError('missing cooldown')
+            a.db().execute("UPDATE application_archive SET decided=decided-3601 WHERE gid=?",(SECOND,))
             assert (await a.apply(host,int(UID),account,dict(form,gid=SECOND),'bunker.test'))['ok']
+            assert a.db().execute("SELECT count(*) FROM application_archive WHERE gid=?",(SECOND,)).fetchone()[0]==1
             host.guilds=[guild]
             a.clan_auto_add(host,GID,guild.name)
             assert a.clan_top_active(host)==[]

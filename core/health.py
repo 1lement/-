@@ -47,9 +47,10 @@ def candidates(g, s):
     changes = []
     issues = []
     cats = dict(s["cats"])
-    # «Основа» is both an old key and the current label for «Рекрут».
+    # Older builds used «Мейн стак» for the core and «Основа» for recruits.
+    # Never infer the meaning of an ambiguous old label without another signal.
     titles = {r.name for r in g.roles if not r.managed and r != g.default_role}
-    modern = l.title_role("Основа") in titles
+    modern = "◆ 〡 Мейн стак" in titles
     legacy = "◆ 〡 Рекрут" in titles
     for group in ("roles", "cats", "channels"):
         for name in index()[group]:
@@ -68,6 +69,7 @@ def candidates(g, s):
                         l.title_role(name),
                         "◆ 〡 " + name,
                         "◆ 〡 Основной состав" if name == "Основа" else "◆ 〡 " + name,
+                        "◆ 〡 Мейн стак" if name == "Основа" else "◆ 〡 Основа" if name == "Рекрут" else l.title_role(name),
                     )
                     and not r.managed
                     and r != g.default_role
@@ -125,8 +127,9 @@ def writable(conn):
 
 
 def inspect(b, g):
+    from bunker_diagnostics import report
     s = b.s
-    out = []
+    out = report(b,g)
 
     def test(name, ok, solution):
         out.append(("✅ " if ok else "❌ ") + name + ("" if ok else "\n→ " + solution))
@@ -159,7 +162,7 @@ def inspect(b, g):
             keys = index()[group] + list(s[group])
             if s.get('safe_install'):
                 from bunker_installation import structure, REQUIRED
-                sections=set(s.get('installation_sections',[]))
+                sections=set(s.get('installation_sections',[])) & REQUIRED.keys()
                 chosen=structure(l.layout,sections)
                 keys=({'roles':list(s['roles']), 'cats':list(chosen), 'channels':[n for names in chosen.values() for n in names.split()]}[group]
                       if s.get('installation_mode')!='bindselect' else [])
@@ -230,13 +233,16 @@ def inspect(b, g):
                 "Закройте журнал для посторонних и проверьте роли штаба.")
         test(
             "Обслуживание завершено",
-            s.get("ready") and not b.busy,
+            s.get("ready") and not b.busy and not s.get("pending04") and not s.get("module_pending"),
             "Сверьте /repair и план установки. Не запускайте сброс.",
         )
     else:
         out.append("⚠️ Проверка ID ролей и каналов отложена до привязки.")
+    optional={"manage_webhooks":{"tickets","wipe_center"},"move_members":{"voice","guests"},
+              "view_audit_log":{"security"},"manage_messages":{"moderation","tickets","cups"},
+              "moderate_members":{"moderation"},"kick_members":{"moderation"},"ban_members":{"moderation"}}
     for attr, name in [
-        ("manage_webhooks", "Управлять вебхуками поддержки"),
+        ("manage_webhooks", "Управлять вебхуками поддержки и вайпов"),
         ("manage_roles", "Управлять ролями"),
         ("manage_channels", "Управлять каналами"),
         ("manage_messages", "Управлять сообщениями"),
@@ -246,6 +252,8 @@ def inspect(b, g):
         ("kick_members", "Выгонять участников"),
         ("ban_members", "Блокировать участников"),
     ]:
+        if s.get("safe_install") and attr in optional and not optional[attr].intersection(s.get("installation_sections",())):
+            continue
         test(
             name,
             getattr(g.me.guild_permissions, attr, False),
@@ -323,34 +331,20 @@ def init(conn):
         "CREATE TABLE IF NOT EXISTS ops8(id INTEGER PRIMARY KEY,gid INTEGER,ts INTEGER,actor TEXT,action TEXT,result TEXT,sent INTEGER DEFAULT 0)"
     )
     conn.execute("CREATE INDEX IF NOT EXISTS delivery8 ON ops8(gid,sent,id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS history11 ON ops8(gid,ts DESC)")
 
 
 async def alert(b, g, fn, reason, fix):
-    if not g:
+    if not g or g.id!=b.s.get('guild'):
         return
-    key = (g.id, fn, str(reason)[:90])
-    now = time.monotonic()
-    if last.get(key, 0) > now:
-        return
-    last[key] = now + 300
-    if len(last) > 500:
-        last.pop(next(iter(last)))
-    body = f"**{fn}**\n1. {reason}\n2. {fix}"
-
+    # Keep diagnostic events queryable without adding them to Discord delivery.
+    from bunker_service import safe
     try:
-        c = l.channel(g, b.s, "безопасность") if g.id == b.s["guild"] else None
-        if c and b.journal.private(c):
-            try:
-                await c.send(
-                    embed=embed("Диагностика", body, "error"),
-                    allowed_mentions=d.AllowedMentions.none(),
-                )
-                return
-            except d.HTTPException:
-                logging.exception("Уведомление в штаб")
-        logging.warning("BUNKER health alert · %s · %s", g.id, body.replace("\n", " | "))
-    except Exception:
-        logging.exception("Доставка уведомления лидеру")
+        b.journal.sql.execute(
+            "INSERT INTO ops8(gid,ts,actor,action,result,sent) VALUES(?,?,?,?,?,1)",
+            (g.id,int(time.time()),"бот","Диагностика · "+safe(fn),safe(reason)+" · "+safe(fix)))
+    except sqlite3.Error:
+        logging.exception("Ошибка записи диагностики %s",g.id)
 
 
 async def flush(b, g):
@@ -405,6 +399,13 @@ def snapshot(folder, root):
                         raise ValueError(
                             "Копия не прошла проверку. Сохраните data отдельно."
                         )
+                if n=='bunker7.db':
+                    import json
+                    with closing(sqlite3.connect(tmp/n)) as check:
+                        gid=json.loads(check.execute('SELECT value FROM bunker7 WHERE id=1').fetchone()[0])['guild']
+                else:
+                    from restore11 import mark
+                    mark(tmp/n,gid)
                 z.write(tmp / n, n)
         with zipfile.ZipFile(tmp / name) as z:
             if z.testzip():
@@ -424,7 +425,8 @@ async def backup(b, g, recipient, automatic=False):
         if automatic:
             b.s["snapshot8"] = int(time.time())
             b.db.save()
-            for old in sorted(dest.glob("Bunker-*.zip"))[:-7]:
+            keep=b.s.get('keep11',7)
+            for old in sorted(dest.glob("Bunker-*.zip"))[:-keep]:
                 old.unlink(missing_ok=True)
         status = "Копия проверена и сохранена в " + str(path)
         if recipient and path.stat().st_size <= 9 * 1024 * 1024:
@@ -447,8 +449,8 @@ async def watch(b, g):
         await flush(b, g)
     except Exception:
         logging.exception("Очередь штаба")
-    if time.time() - b.s.get("snapshot8", 0) >= 86400:
-        status = await backup(b, g, g.owner, True)
+    if time.time() - b.s.get("snapshot8", 0) >= b.s.get('hours11',24)*3600:
+        status = await backup(b, g, None, True)
         log(b, g, "бот", "Резервная копия", status)
     errors = [x for x in inspect(b, g) if x.startswith("❌")]
     if errors:

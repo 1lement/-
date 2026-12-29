@@ -23,7 +23,7 @@ class Track(d.AudioSource):
 
 from urllib.parse import urlsplit
 from pathlib import Path
-import ipaddress, socket, os, shutil, logging, subprocess
+import ipaddress, socket, os, shutil, subprocess
 from typing import Optional
 
 hosts = {
@@ -188,8 +188,15 @@ def register(tree, allowed):
                     )
                 if not allowed(i):
                     return await say("Нужно оставаться в «Музыке».")
+                access8.authorize(access8.state, i, "play")
+                vc = i.guild.voice_client
+                if vc and (vc.channel != i.user.voice.channel or vc.is_playing() or vc.is_paused()):
+                    return await say("Голосовое подключение занято. Завершите предыдущую сессию.")
                 if not vc:
                     vc = await i.user.voice.channel.connect(self_deaf=True)
+                    if not allowed(i) or i.user.voice.channel != vc.channel:
+                        await vc.disconnect()
+                        return await say("Голосовой канал изменился. Повторите команду.")
                 if not audio:
                     src = d.FFmpegPCMAudio(
                         url,

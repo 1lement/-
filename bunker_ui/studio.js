@@ -13,11 +13,8 @@ function select57(root,name,items){
  return s
 }
 function do57(root,name,fn,cls=''){
- return action(root,name,async e=>{
- const b=e.currentTarget;b.disabled=true
- try{await fn()}catch(err){toast(({'403':'Недостаточно прав','409':'Данные изменились. Откройте раздел заново.','503':'Нет связи с ботом','401':'Войдите через Discord','500':'Ошибка сервера'})[err.message]||err.message)}
- finally{b.disabled=false}
- },cls)
+ const b=action(root,name,()=>Desk.run(b,fn),cls)
+ return b
 }
 function list57(root,items,render){
  const input=field57(root,'Поиск','', 'search'),list=el('div',root)
@@ -42,8 +39,9 @@ async function studio57(root,section,gid,d=null){
  if(!d)d=await api('studio',{section,gid})
  if(!root.isConnected)return
  root.replaceChildren()
- async function save(value,op='save'){
+ async function save(value,op='save',view){
  const next=await api('studio',{section,gid,op,value,rev:d.rev})
+ view?.close(true)
  root.dispatchEvent(new CustomEvent('revision',{detail:next.rev}))
  toast(next.warning||'Сохранено')
  await studio57(root,section,gid,next)
@@ -52,11 +50,50 @@ async function studio57(root,section,gid,d=null){
  if(section==='copies'){
  el('p',root,'Хранятся четыре последних снимка на этом сервере. Можно вернуть один раздел. Перед восстановлением текущие параметры сохранятся автоматически. Права и секреты в снимки не входят.')
  do57(root,'Создать снимок',()=>save({}),'primary')
+ do57(root,'Экспорт настроек JSON',()=>download57('BUNKER-'+gid+'.json',JSON.stringify(d.portable,null,2)))
+ el('p',root,'В JSON входят только параметры опыта, голоса, защиты, отряда и режим журнала. Импорт доступен для того же сервера.')
+ const file=field57(root,'Импорт настроек','','file');file.accept='.json'
+ const preview=el('div',root)
+ file.onchange=async()=>{
+   preview.replaceChildren()
+   try{
+     const f=file.files[0]
+     if(!f||f.size>65536)throw Error()
+     const portable=JSON.parse(await f.text())
+     if(portable.format!==11||portable.guild!==String(gid)||!portable.settings)throw Error()
+     const groups=Object.keys(portable.settings)
+     if(!groups.length||groups.some(k=>!Object.hasOwn(d.portable.settings,k)))throw Error()
+     for(const k of groups)el('p',preview,k+' · '+JSON.stringify(d.portable.settings[k])+' → '+JSON.stringify(portable.settings[k]))
+     do57(preview,'Применить импорт',async()=>{
+       if(!confirm('Сохранить текущие настройки и применить файл?'))return
+       await save({portable,version:d.version})
+       location.reload()
+     })
+   }catch{el('p',preview,'Проверьте файл, версию и сервер.','warn')}
+ }
+ el('h4',root,'Локальные копии баз')
+ const controls=el('div',root,'','service11')
+ const hours=select57(controls,'Интервал',[6,12,24,48].map(n=>[n,n+' ч']))
+ hours.value=d.hours
+ const keep=field57(controls,'Хранить автокопий',d.keep,'number');keep.min=2;keep.max=30
+ do57(root,'Сохранить расписание',()=>{
+   if(keep.valueAsNumber<d.keep&&!confirm('Лишние автокопии удалятся после следующего успешного снимка. Продолжить?'))return
+   return save({hours:Number(hours.value),keep:keep.valueAsNumber})
+ })
+ do57(root,'Создать копию баз',async()=>{
+   await api('studio',{section:'copies',op:'database',gid,rev:d.rev})
+   toast('Копия сохранена и проверена')
+   await studio57(root,section,gid)
+ })
+ el('p',root,'Полные базы содержат закрытые данные и хранятся на хосте. Восстановление выполняется с остановленным ботом по BACKUP-RESTORE.md.')
+ for(const f of d.databases)el('p',root,date57(f.ts)+' · '+(f.auto?'auto8/':'exports8/')+f.name+' · '+(f.size/1048576).toFixed(2)+' МБ')
+ el('h4',root,'Вернуть отдельный раздел')
  const labels={clan:'Клан',voice:'Голос',logmode:'Журнал',moderation:'Модерация',support:'Поддержка',xp:'Опыт',rates:'Награды',guard:'Пороги фильтра',rooms:'Приваты',greetings:'Доставка приветствий',questions:'Вопросы',plus:'Набор, оформление и Rust'}
  for(const copy of d.copies){
  const row=el('div',root,'','entry57')
  el('b',row,date57(copy.ts))
  if(!copy.changed.length)el('p',row,'Совпадает с текущими настройками')
+ labels.squad='Отряд'
  for(const group of copy.changed)do57(row,'Вернуть · '+labels[group],async()=>{
  if(!confirm('Восстановить раздел «'+labels[group]+'»?'))return
  await save({group,restore:copy.id,version:d.version})
@@ -69,7 +106,8 @@ async function studio57(root,section,gid,d=null){
  const sel=select57(root,'Участник или роль',d.choices)
  const boxes=['map','analytics','people','leave','interviews'].map(k=>[k,field57(root,titles57[k]+(['map','leave','interviews'].includes(k)?' · изменение':' · просмотр'),false,'checkbox')])
  sel.onchange=()=>boxes.forEach(([k,c])=>c.checked=(d.acl[sel.value]||[]).includes(k));sel.onchange()
- do57(root,'Сохранить доступ',()=>save({key:sel.value,scopes:boxes.filter(x=>x[1].checked).map(x=>x[0])}),'primary')
+ const applyAccess=do57(root,'Сохранить доступ',()=>save({key:sel.value,scopes:boxes.filter(x=>x[1].checked).map(x=>x[0])}),'primary')
+ Desk.draft(root,()=>applyAccess.click(),()=>studio57(root,section,gid,d))
  for(const [key,perms] of Object.entries(d.acl)){
  const row=el('div',root,'','entry57')
  el('b',row,new Map(d.choices).get(key)||key);el('p',row,perms.map(k=>titles57[k]).join(' · '))
@@ -80,29 +118,55 @@ async function studio57(root,section,gid,d=null){
  const visible=field57(root,'Опубликовать для всех',d.page.enabled,'checkbox')
  const recruit=field57(root,'Открыт набор',d.page.recruit,'checkbox')
  const body=field57(root,'Описание без закрытых данных',d.page.description||'','area');body.maxLength=900
- do57(root,'Сохранить',()=>save({enabled:visible.checked,recruit:recruit.checked,description:body.value||'Клан Rust'}),'primary')
+ const applyPublic=do57(root,'Сохранить',()=>save({enabled:visible.checked,recruit:recruit.checked,description:body.value||'Клан Rust'}),'primary')
+ Desk.draft(root,()=>applyPublic.click(),()=>studio57(root,section,gid,d))
  if(d.page.enabled)el('a',root,'Открыть страницу ↗','button').href='/clan?g='+gid
  }
  if(section==='rules'){
- const kinds={daily:'Каждый день · час по МСК',meeting:'До сбора · минут',voice:'В голосовых от',tickets:'Обращений от',applications:'Заявок от',wipe:'До вайпа · минут',trial_end:'До конца испытания · минут',leave_end:'До конца отпуска · минут'}
- const when=pane(root,'Когда','После срабатывания пороговое правило ожидает возврата ниже порога.')
- const kind=select57(when,'Событие',Object.entries(kinds)),limit=field57(when,'Порог или час по МСК',18,'number')
- const guard=pane(root,'Если'),days=el('div',guard,'','filter57')
- const checks=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(t=>field57(days,t,true,'checkbox'))
- const members=field57(guard,'На сервере не меньше участников',0,'number'),cooldown=field57(guard,'Пауза между уведомлениями, минут · 5–1440',5,'number')
- const then=pane(root,'Выполнить действие','Упоминания не вызывают уведомлений.')
- const target=select57(then,'Действие',[['channel','Отправить в Discord-канал'],['journal','Записать в журнал']])
- const channel=select57(then,'Канал',d.channels),body=field57(then,'Текст уведомления','','area')
- target.onchange=()=>{channel.parentElement.hidden=target.value!=='channel'}
- body.maxLength=1200
- el('p',root,'Переменные · {server} название, {member_count} участники, {date} дата МСК')
- do57(root,'Создать правило',()=>save({kind:kind.value,limit:+limit.value,action:target.value,channel:channel.value,body:body.value,members:+members.value,cooldown:+cooldown.value,days:checks.flatMap((c,i)=>c.checked?[i]:[])}),'primary')
- for(const r of d.rules){
- const row=el('div',root,'','entry57')
- el('b',row,kinds[r.kind]+' '+r.limit+' → '+(r.action==='journal'?'Журнал':'#'+(new Map(d.channels).get(r.channel)||'канал удалён')))
- el('p',row,r.body);el('p',row,(r.days||[0,1,2,3,4,5,6]).map(i=>['Пн','Вт','Ср','Чт','Пт','Сб','Вс'][i]).join(' ')+' · от '+(r.members||0)+' участников · пауза '+(r.cooldown||5)+' мин');el('small',row,'Последняя попытка · '+date57(r.last))
- do57(row,'Удалить',()=>save({id:r.id},'delete'))
- }
+   const kinds={daily:'Каждый день · час по МСК',meeting:'До сбора · минут',voice:'В голосовых от',tickets:'Обращений от',applications:'Заявок от',wipe:'До вайпа · минут',trial_end:'До конца испытания · минут',leave_end:'До конца отпуска · минут'}
+   const days=['Пн','Вт','Ср','Чт','Пт','Сб','Вс']
+   function edit(r={}){
+     const view=Desk.drawer(r.id?'Настроить правило':'Новое правило'),box=view.box
+     const kind=select57(box,'Событие',Object.entries(kinds))
+     kind.value=r.kind||'daily'
+     const limit=field57(box,'Порог или час по МСК',r.limit??18,'number')
+     kind.onchange=()=>{
+       limit.min=kind.value==='daily'?0:1
+       limit.max=kind.value==='daily'?23:['meeting','wipe','trial_end','leave_end'].includes(kind.value)?10080:1000
+     }
+     kind.onchange()
+     const group=el('div',box,'','week')
+     const checks=days.map((t,i)=>field57(group,t,!r.days||r.days.includes(i),'checkbox'))
+     const members=field57(box,'Минимум участников',r.members||0,'number')
+     const cooldown=field57(box,'Пауза, мин',r.cooldown||5,'number')
+     Object.assign(members,{min:0,max:10000000});Object.assign(cooldown,{min:5,max:1440})
+     const target=select57(box,'Действие',[['channel','Отправить в Discord-канал'],['journal','Записать в журнал']])
+     target.value=r.action||(d.channels.length?'channel':'journal')
+     const channel=select57(box,'Канал',[['','Выберите канал'],...d.channels])
+     channel.value=r.channel||''
+     target.onchange=()=>{channel.parentElement.hidden=channel.disabled=target.value!=='channel';channel.required=!channel.disabled}
+     target.onchange()
+     if(!d.channels.length)el('a',box,'Настроить каналы','button').href='/panel?section=channels'
+     const text=field57(box,'Текст уведомления',r.body||'','area')
+     for(const f of [limit,members,cooldown,text])f.required=true
+     text.maxLength=1200
+     el('p',box,'Доступны {server}, {member_count} и {date} по МСК.')
+     do57(box,'Сохранить правило',()=>{
+       if(!Desk.valid(box))return
+       const selected=checks.flatMap((c,i)=>c.checked?[i]:[])
+       if(!selected.length){Desk.invalid(checks[0],'Выберите дни недели.');return}
+       return save({id:r.id,kind:kind.value,limit:+limit.value,action:target.value,channel:channel.value,body:text.value,members:+members.value,cooldown:+cooldown.value,days:selected},'save',view)
+     },'primary')
+   }
+   if(d.rules.length<12)action(root,'Создать правило',()=>edit(),'primary')
+   else el('p',root,'Использованы все 12 правил. Измените одно из них.')
+   for(const r of d.rules){
+     const row=el('div',root,'','entry57')
+     el('b',row,kinds[r.kind]+' '+r.limit+' → '+(r.action==='journal'?'Журнал':'#'+(new Map(d.channels).get(r.channel)||'канал удалён')))
+     el('p',row,r.body);el('small',row,'Последняя попытка · '+date57(r.last))
+     action(row,'Настроить правило',()=>edit(r))
+     do57(row,'Удалить',()=>confirm('Удалить правило?')&&save({id:r.id},'delete'))
+   }
  }
  if(section==='leave'||section==='interviews'){
  if(d.active){el('h4',root,'В отпуске · '+d.active.length);for(const [n,t] of d.active)el('p',root,n+' до '+date57(t))}
@@ -128,7 +192,7 @@ async function studio57(root,section,gid,d=null){
  el('p',r,'Сборы '+events+' / пропуски '+miss+' · голос '+Math.round(sec/3600)+' ч'+(leave*1000>Date.now()?' · отпуск до '+date57(leave):''))
  })
  }
- if(section==='history')list57(root,d.log.map(([t,u,a])=>[date57(t),u,a]),(r,[date,u,a])=>{el('b',r,a);el('p',r,date+' · '+u)})
+ if(section==='history')return journal11(root,gid,d)
  if(section==='analytics'){
  if(location.pathname!=='/demo')do57(root,'Экспорт CSV · Pro',async()=>{const data=await api('analytics-export',{gid});const rows=['Дата;Сообщения;Секунды в голосе',...data.days.map(r=>r.join(';'))];const url=URL.createObjectURL(new Blob(['\ufeff'+rows.join('\r\n')],{type:'text/csv;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='bunker-analytics.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
  const period=select57(root,'Период',[[7,'Неделя'],[14,'Две недели'],[30,'30 дней']])
@@ -153,7 +217,7 @@ async function studio57(root,section,gid,d=null){
 }
 function calc57(root){
  const presets={
- 'Рейд · ракеты':[['Каменные стены',1],['Металлические стены',0],['Бронестены',0],['Сера в наличии',0]],
+ 'Рейд · прогноз разрушений':[],
  'Электричество':[['Заряд, rWm',24000],['Расход, rW',40],['Генерация, rW',0]],
  'Содержание базы':[['Запас ресурса',12000],['Расход за сутки',3600]],
  'Переплавка':[['Руда',3000],['Единиц в минуту на печь',30],['Печи',3]],
@@ -162,6 +226,7 @@ function calc57(root){
  const mode=select57(root,'Инструмент',Object.keys(presets).map(k=>[k,k])),box=el('div',root)
  function draw(){
  box.replaceChildren()
+ if(mode.selectedIndex===0){raidForecast(box);return}
  const fields=presets[mode.value].map(([n,v])=>field57(box,n,v,'number')),out=el('div',box,'','entry57')
  function update(){
  const vals=fields.map(f=>+f.value),[a,b,c,d]=vals,n=a*4+b*8+c*15
@@ -169,7 +234,7 @@ function calc57(root){
  out.textContent=fields.some(f=>!f.value||!Number.isFinite(+f.value)||+f.value<0||+f.value>1e8)||(mode.selectedIndex===0&&vals.some(x=>!Number.isInteger(x)))?'Проверьте числа':result[mode.selectedIndex]
  }
  for(const f of fields)f.oninput=update;update()
- el('p',box,'Оценка для отдельных стен без урона по соседним. Ракета · 1400 серы. КПД зарядки · 80%. Уточняйте коэффициенты модифицированных серверов.')
+ el('p',box,'КПД зарядки · 80%. Уточняйте коэффициенты модифицированных серверов.')
  }
  mode.onchange=draw;draw()
 }
@@ -240,6 +305,63 @@ function map57(root,d,save){
  for(const old of d.archives)if(old.seed)action(root,'Загрузить из архива · '+old.seed,()=>{if(confirm('Заменить черновик архивной картой?')){pts.splice(0,pts.length,...old.points);size.value=old.size;seed.value=old.seed;photo=null;changed();draw()}})
  draw()
 }
+function journal11(root,gid,initial){
+ const filters=el('div',root,'','service11')
+ const options=values=>[['','Все'],...values.map(x=>[x,x])]
+ const category=select57(filters,'Категория',options(initial.categories))
+ const level=select57(filters,'Важность',options(['Ошибка','Отказ','Действие']))
+ const actor=field57(filters,'Discord ID'),query=field57(filters,'Действие или код ошибки')
+ const period=select57(filters,'Период',[['1','24 часа'],['7','7 дней'],['30','30 дней'],['custom','Свой период']])
+ const start=field57(filters,'Начало','','datetime-local'),end=field57(filters,'Конец','','datetime-local')
+ period.onchange=()=>{start.parentElement.hidden=end.parentElement.hidden=period.value!=='custom'}
+ period.onchange()
+ const bar=el('div',root,'','actions'),list=el('section',root)
+ let params={start:initial.start,end:initial.end},seq=0
+ function read(){
+   const now=Math.floor(Date.now()/1000)
+   const custom=period.value==='custom'
+   const from=custom?Date.parse(start.value)/1000:now-86400*Number(period.value)
+   const to=custom?Date.parse(end.value)/1000:now+1
+   if(!(from<to))throw Error('Проверьте начало и конец периода.')
+   return {start:from,end:to,actor:actor.value.trim(),query:query.value.trim(),level:level.value,category:category.value}
+ }
+ const fetchRows=extra=>api('studio',{section:'history',gid,...extra})
+ function line(r){return [date57(r.last),r.category,r.level,r.action,r.actor,r.code,r.cause,r.count>1?'Повторов · '+r.count+' с '+date57(r.first):'',r.hint].filter(Boolean).join(' · ')}
+ async function load(next,offset=0){
+   const id=++seq,sk=Desk.skeleton(list);list.prepend(sk)
+   const data=await fetchRows({...next,offset}).finally(()=>sk.remove())
+   if(id!==seq)return
+   params=next;render(data)
+ }
+ function render(d){
+   list.replaceChildren()
+   if(!d.items.length)Desk.empty(list,'Нет записей за этот период.','Уберите фильтры или расширьте период поиска.','Показать 30 дней',()=>{
+     category.value=level.value=actor.value=query.value='';period.value='30';period.onchange();load(read()).catch(e=>Desk.failure(e))
+   },'ScrollText')
+   for(const r of d.items){
+     const row=el('article',list,'','entry57')
+     el('small',row,[date57(r.last),r.category,r.actor].join(' · '))
+     el('h4',row,r.level+' · '+r.action)
+     if(r.count>1)el('p',row,'Событий · '+r.count+' · впервые '+date57(r.first))
+     if(r.hint||r.code||r.cause){
+       const details=el('details',row,'','compact-changes')
+       el('summary',details,'Подробности события')
+       el('p',details,[r.code,r.cause,r.hint].filter(Boolean).join(' · '),'warn')
+     }
+   }
+   if(d.offset)do57(list,'Назад',()=>load(params,d.offset-30))
+   if(d.more)do57(list,'Далее',()=>load(params,d.offset+30))
+ }
+ do57(bar,'Применить фильтры',()=>load(read()),'primary')
+ for(const ext of ['txt','json'])do57(bar,'Скачать '+ext.toUpperCase(),async()=>{
+   const d=await fetchRows({...read(),export:true})
+   if(d.more)throw Error('Больше 1000 записей. Сократите период для экспорта.')
+   download57('BUNKER-journal.'+ext,ext==='txt'?d.items.map(line).join('\n'):JSON.stringify(d.items,null,2))
+ })
+ el('p',root,'Одинаковые ошибки объединяются за выбранный период. Для поиска отдельного случая введите код #ERR. Экспорт содержит до 1000 записей без текста сообщений.')
+ render(initial)
+}
+
 async function ops57(root){
  const d=await api('ops',{})
  root.replaceChildren()

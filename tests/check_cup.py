@@ -96,6 +96,6 @@ async def test(b):
         if opts:
             args = opts[0].split("|")[0].split(".")[1:]
     assert len(c["history"]) == 1
-    assert Image.open(io.BytesIO(a.picture(c))).n_frames == 20
+    assert Image.open(io.BytesIO(a.picture(c))).n_frames == 24
     db.db.close()
     print("OK · tournaments 2–16, cooldown, persistence, failed send, purge, winner")

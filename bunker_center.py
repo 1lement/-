@@ -10,6 +10,11 @@ FIELDS = dict(server=100, description=500, lineup=500, duties=700, plan=900,
               farm=500, priority=300, tasks=1200)
 
 
+def enabled(b):
+    from bunker_installation import active
+    return active(b.s,'wipe_center') and b.access8.enabled(b.s,'wipe_center')
+
+
 def history(s):
     return [h for h in s.get('history08', []) if h['finished'] >= time.time()-YEAR]
 
@@ -27,6 +32,26 @@ def save(b, **changes):
         s.clear()
         s.update(old)
         raise
+
+
+def objectives(b,guild,items):
+    check(isinstance(items,list) and len(items)<=30,'До 30 задач в плане.')
+    result=[]
+    for item in items:
+        check(isinstance(item,dict))
+        title=field(item,'title',120)
+        owner=field(item,'owner',20)
+        check(title,'Введите название задачи.')
+        member=guild.get_member(int(owner)) if re.fullmatch('[0-9]{1,20}',owner) else None
+        check(not owner or (member and not member.bot and b.access8.level(b.s,member)),'Выберите участника этого клана.')
+        target=item.get('target')
+        done=item.get('done')
+        due=item.get('due',0)
+        check(type(target) is int and type(done) is int and 0<=done<=target<=10**9 and target>0,'Проверьте цель и выполненное количество.')
+        check(type(due) is int and 0<=due<=4102444800,'Проверьте срок задачи.')
+        result.append(dict(title=title,owner=owner,name=member.display_name if member else '',
+                           target=target,done=done,due=due))
+    return result
 
 
 def change(b, guild, uid, data, wipe, rows):
@@ -54,11 +79,16 @@ def change(b, guild, uid, data, wipe, rows):
     if op=='copy':
         check(archive and not wipe,'Нет завершённого вайпа для копирования.')
         plan = dict(archive[0]['plan'],progress=0,lineup='',duties='')
+        plan['objectives']=[dict(o,owner='',name='',done=0,due=0) for o in plan.get('objectives',[])]
     else:
         plan = {key:field(data,key,limit) if key in data else current.get(key,'') for key,limit in FIELDS.items()}
         progress = data.get('progress',current.get('progress',0))
         check(type(progress) is int and 0<=progress<=100,'Прогресс от 0 до 100.')
         plan['progress'] = progress
+        items=objectives(b,guild,data['objectives']) if 'objectives' in data else current.get('objectives',[])
+        plan['objectives']=items
+        if items:
+            plan['progress']=int(sum(o['done']/o['target'] for o in items)*100/len(items))
         check(plan['server'],'Укажите название игрового сервера.')
     save(b, plan08=plan, revision08=rev,history08=archive,plus={**s.get('plus',{}),'wipe':date})
 
@@ -116,7 +146,7 @@ def dashboard(b,g,members):
     import bunker_network as network
     import sqlite3
     s=b.s
-    wipe=s.get('plus',{}).get('wipe',0)
+    wipe=s.get('plus',{}).get('wipe',0) if enabled(b) else 0
     clan={}
     ready=None
     try:
@@ -130,15 +160,15 @@ def dashboard(b,g,members):
         db=False
     events=[e for e in s.get('events',{}).values() if not e.get('closed') and not e.get('cancel')]
     connected=getattr(getattr(b,'bot',None),'is_ready',lambda:None)()
-    bindings={**{'Канал '+k:v for k,v in s.get('channels',{}).items()},
+    bindings={**{'Категория '+k:v for k,v in s.get('cats',{}).items()},
+              **{'Канал '+k:v for k,v in s.get('channels',{}).items()},
               **{'Роль '+k:v for k,v in s.get('roles',{}).items()}}
     missing=[]
     for name,value in bindings.items():
         lookup=getattr(g,'get_role' if name.startswith('Роль ') else 'get_channel',None)
         if lookup and (not str(value).isdigit() or not lookup(int(value))):
             missing.append(name)
-    enabled=getattr(getattr(b,'access8',None),'enabled',lambda s,k:True)
-    modules=[label for k,(label,_) in install.SECTIONS.items() if s.get('ready') and install.active(s,k) and enabled(s,k)]
+    modules=[label for k,(label,_) in install.SECTIONS.items() if s.get('ready') and install.active(s,k) and b.access8.enabled(s,k)]
     return dict(name=clan.get('name') or getattr(g,'name',''),logo=clan.get('logo_url') or str(getattr(g,'icon',None) or ''),modules=modules,
        online=sum(str(m.status)!='offline' for m in members) if presences(b) else None,
        rooms=len(getattr(g,'voice_channels',[])),active=len(events),

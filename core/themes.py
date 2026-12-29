@@ -26,16 +26,9 @@ def page(p, a):
 
 
 def equip(db, u, j):
-    if not 0 <= j < 36:
-        raise ValueError("Неизвестный стиль")
-    p = db.user(u)
-    owned = p.setdefault("owned", [3])
-    if j not in owned:
-        if p["scrap"] < price(j):
-            raise ValueError(
-                f"Стиль стоит {price(j)} скрапа. На балансе {p['scrap']}, не хватает {price(j) - p['scrap']}. Выполняйте контракты."
-            )
-        db.pay(u, "Стиль " + name(j), scrap=-price(j))
-        owned.append(j)
-    p["skin"] = j
-    db.save()
+    import time
+    from .engine import day
+    from .progress import apply
+    now = int(time.time())
+    rev = db.s["users"].get(str(u), {}).get("revision12", 0)
+    apply(db, str(u), "skin", str(j), rev, day(now), now)

@@ -1,5 +1,5 @@
 import logging
-import os, time, io, asyncio, aiohttp, logging
+import os, time, io, asyncio, aiohttp
 import discord as d
 from ..core.layout import base, has, admin
 from ..core.engine import day, lvl
@@ -276,9 +276,10 @@ async def message(b, m):
                 allow_redirects=False,
             ) as resp:
                 resp.raise_for_status()
-                answer = (await resp.json())["choices"][0]["message"]["content"][:9000]
-        if not answer:
+                answer = (await resp.json())["choices"][0]["message"]["content"]
+        if not isinstance(answer,str) or not answer.strip():
             raise ValueError()
+        answer = answer.strip()[:9000]
         for j in range(0, len(answer), 1900):
             await c.send(
                 answer[j : j + 1900],
@@ -287,6 +288,10 @@ async def message(b, m):
             )
         memory[c.id] = (hist + [dict(role="assistant", content=answer)])[-20:]
         z["count"] += 1
+    except asyncio.CancelledError:
+        if reserved:
+            usage[u] = [today,n]
+        raise
     except Exception as exc:
         if reserved:
             usage[u] = [today, n]

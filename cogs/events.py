@@ -3,7 +3,7 @@ import logging
 
 """Private archive, participation and weekly statistics, Moscow time."""
 
-import time, io, json, logging
+import time, io, json
 from datetime import datetime, timedelta
 import discord as d
 from ..core.engine import MSK
@@ -25,21 +25,7 @@ def date(t):
     )
 
 
-def threshold(e):
-    return min(
-        1800, max(1, (min(e["end"], e.get("finished", e["end"])) - e["start"]) // 2)
-    )
-
-
-def credited(e):
-    if e["cancel"] or not e["closed"]:
-        return set()
-    return {
-        u
-        for u in e.get("result", {})
-        if e["votes"].get(u, 4) < 2
-        and (u in e.get("manual", {}) or e["seconds"].get(u, 0) >= threshold(e))
-    }
+from ..core.progress import threshold, credited
 
 
 def week(s, offset, now=None):

@@ -1,5 +1,9 @@
 """Public HTTP listener and private bot worker for Linux BotHost."""
 import asyncio, json, os, signal, sys, tempfile
+from contextlib import suppress
+from pathlib import Path
+if __name__ == '__main__':
+    os.chdir(Path(__file__).resolve().parent)
 import aiohttp
 from aiohttp import web
 from yarl import URL
@@ -16,7 +20,7 @@ class Offline:
 def frontend(socket, domain):
     @web.middleware
     async def dispatch(request, handler):
-        if request.path!='/developer' and not request.path.startswith(('/api/', '/connect/', '/steam/', '/oauth/')):
+        if request.path not in ('/developer','/readyz') and not request.path.startswith(('/api/', '/connect/', '/steam/', '/oauth/')):
             return await handler(request)
         if request.method not in ('GET','HEAD','POST'):
             raise web.HTTPMethodNotAllowed(request.method, ['GET','HEAD','POST'])
@@ -27,14 +31,17 @@ def frontend(socket, domain):
         try:
             async with client.request(request.method, url, data=await request.read(),
                                       headers=headers, allow_redirects=False,
-                                      timeout=aiohttp.ClientTimeout(total=300 if request.path=="/api/installation" else 70)) as upstream:
+                                      timeout=aiohttp.ClientTimeout(total=3 if request.path=="/readyz" else 300 if request.path=="/api/installation" else 70)) as upstream:
                 response = web.Response(status=upstream.status,body=await upstream.read())
                 for k,v in upstream.headers.items():
                     if k.lower() in ('set-cookie','location','content-type','cache-control',
-                                     'content-security-policy','referrer-policy','retry-after','x-frame-options'):
+                                     'content-security-policy','referrer-policy','retry-after','x-frame-options',
+                                     'x-bunker-error-code','x-bunker-request-id'):
                         response.headers.add(k,v)
                 return response
         except (aiohttp.ClientError, asyncio.TimeoutError):
+            if request.path == '/readyz':
+                return web.json_response(dict(ready=False,discord=None,database=None),status=503,headers=bunker_web.headers)
             if request.path == '/api/status':
                 return web.json_response(dict(online=False,servers=None),headers=bunker_web.headers)
             if request.path == '/api/updates':
@@ -75,19 +82,26 @@ async def run(folder):
         stop = asyncio.Event()
         for sig in (signal.SIGINT,signal.SIGTERM):
             asyncio.get_running_loop().add_signal_handler(sig,stop.set)
+        waits = [asyncio.create_task(proc.wait()), asyncio.create_task(stop.wait())]
         try:
-            done,_ = await asyncio.wait([asyncio.create_task(proc.wait()),asyncio.create_task(stop.wait())],
-                                        return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
             if proc.returncode is not None:
                 print('Процесс бота остановлен, код',proc.returncode,'• сайт доступен. Проверьте логи и перезапустите контейнер.',flush=True)
                 await stop.wait()
         finally:
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                asyncio.get_running_loop().remove_signal_handler(sig)
+            for task in waits:
+                task.cancel()
+            await asyncio.gather(*waits, return_exceptions=True)
             if proc.returncode is None:
-                os.killpg(proc.pid,signal.SIGTERM)
+                with suppress(ProcessLookupError):
+                    os.killpg(proc.pid,signal.SIGTERM)
                 try:
                     await asyncio.wait_for(proc.wait(),10)
                 except asyncio.TimeoutError:
-                    os.killpg(proc.pid,signal.SIGKILL)
+                    with suppress(ProcessLookupError):
+                        os.killpg(proc.pid,signal.SIGKILL)
                     await proc.wait()
     finally:
         await runner.cleanup()

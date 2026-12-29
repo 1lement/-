@@ -4,33 +4,41 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101113">
-  <meta name="bunker-build" content="center08-20261226">
+  <meta name="bunker-build" content="hud12-12">
   <meta name="description" content="BUNKER — Discord-бот и веб-панель для управления кланом Rust. Набор, рейды, роли и защита базы.">
   <title>BUNKER — Discord-бот для Rust</title>
   <link rel="icon" href="/ui/brand.svg">
-  <link rel="manifest" href="/ui/bunker.webmanifest?v=center08-20261226">
+  <link rel="manifest" href="/ui/bunker.webmanifest?v=hud12-12">
   <link rel="apple-touch-icon" href="/ui/app192.png">
-  <link rel="stylesheet" href="/ui/style.css?v=center08-20261226">
-  <link rel="stylesheet" href="/ui/deck.css?v=center08-20261226">
-  <link rel="stylesheet" href="/ui/studio.css?v=center08-20261226">
-  <link rel="stylesheet" href="/ui/flow.css?v=center08-20261226">
-  <link rel="stylesheet" href="/ui/immersive.css?v=center08-20261226">
-  <link rel="stylesheet" href="/ui/field.css?v=center08-20261226">
-  <script defer src="/ui/settings.js?v=center08-20261226"></script>
-  <script defer src="/ui/demo-flow.js?v=center08-20261226"></script>
-  <script defer src="/ui/discord-controls.js?v=center08-20261226"></script>
-  <script defer src="/ui/manual.js?v=center08-20261226"></script>
-  <script defer src="/ui/dashboard.js?v=center08-20261226"></script>
-  <script defer src="/ui/account.js?v=center08-20261226"></script>
-  <script defer src="/ui/member.js?v=center08-20261226"></script>
-  <script defer src="/ui/hub.js?v=center08-20261226"></script>
-  <script defer src="/ui/raid.js?v=center08-20261226"></script>
-  <script defer src="/ui/network.js?v=center08-20261226"></script>
-  <script defer src="/ui/app.js?v=center08-20261226"></script>
-  <script defer src="/ui/command.js?v=center08-20261226"></script>
-  <script defer src="/ui/studio.js?v=center08-20261226"></script>
-  <script defer src="/ui/motion.js?v=center08-20261226"></script>
-  <script defer src="/ui/immersive.js?v=center08-20261226"></script>
+  <link rel="stylesheet" href="/ui/style.css?v=hud12-12">
+  <link rel="stylesheet" href="/ui/deck.css?v=hud12-12">
+  <link rel="stylesheet" href="/ui/studio.css?v=hud12-12">
+  <link rel="stylesheet" href="/ui/flow.css?v=hud12-12">
+  <link rel="stylesheet" href="/ui/immersive.css?v=hud12-12">
+  <link rel="stylesheet" href="/ui/field.css?v=hud12-12">
+  <link rel="stylesheet" href="/ui/tactical.css?v=hud12-12">
+  <link rel="stylesheet" href="/ui/desk.css?v=hud12-12">
+  <link rel="stylesheet" href="/ui/arena.css?v=hud12-12">
+  <link rel="stylesheet" href="/ui/progress.css?v=hud12-12">
+  <script defer src="/ui/progress.js?v=hud12-12"></script>
+  <script defer src="/ui/arena.js?v=hud12-12"></script>
+  <script defer src="/ui/desk.js?v=hud12-12"></script>
+  <script defer src="/ui/settings.js?v=hud12-12"></script>
+  <script defer src="/ui/demo-flow.js?v=hud12-12"></script>
+  <script defer src="/ui/discord-controls.js?v=hud12-12"></script>
+  <script defer src="/ui/manual.js?v=hud12-12"></script>
+  <script defer src="/ui/dashboard.js?v=hud12-12"></script>
+  <script defer src="/ui/account.js?v=hud12-12"></script>
+  <script defer src="/ui/member.js?v=hud12-12"></script>
+  <script defer src="/ui/hub.js?v=hud12-12"></script>
+  <script defer src="/ui/raid.js?v=hud12-12"></script>
+  <script defer src="/ui/network.js?v=hud12-12"></script>
+  <script defer src="/ui/app.js?v=hud12-12"></script>
+  <script defer src="/ui/command.js?v=hud12-12"></script>
+  <script defer src="/ui/studio.js?v=hud12-12"></script>
+  <script defer src="/ui/motion.js?v=hud12-12"></script>
+  <script defer src="/ui/winter.js?v=hud12-12"></script>
+  <script defer src="/ui/immersive.js?v=hud12-12"></script>
 </head>
 <body>
   <a class="skip06" href="#content">Перейти к содержимому</a>
@@ -40,15 +48,25 @@
       <button type="button" class="nav-toggle" aria-label="Меню" aria-expanded="false" aria-controls="site-links">Меню <span aria-hidden="true">☰</span></button>
       <div id="site-links" class="site-links">
         <a href="/">Главная</a>
-        <a href="/clan-top">Топ кланов</a>
-        <a href="/players">Игроки</a>
-        <a href="/rust-tools">Инструменты</a>
         <a href="/#plans">Тарифы</a>
-        <a href="/updates">Новости</a>
         <a href="/docs">Документация</a>
-        <a href="/status">Статус</a>
-        <a href="https://discord.com/oauth2/authorize?client_id=1583829982092726294" class="nav-apply">Установить бесплатно</a>
+        <div class="more-nav">
+          <button type="button" aria-expanded="false" aria-controls="extra-links">Ещё <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+          <div id="extra-links" hidden>
+            <small>Сообщество</small>
+            <a href="/clan-top" data-icon="Trophy">Топ кланов</a>
+            <a href="/players" data-icon="Users">Игроки</a>
+            <small>Инструменты</small>
+            <a href="/rust-tools" data-icon="Gamepad2">Инструменты Rust</a>
+            <small>Информация</small>
+            <a href="/updates" data-icon="ScrollText">Новости</a>
+            <a href="/status" data-icon="Activity">Статус</a>
+          </div>
+        </div>
+        <a href="https://discord.com/oauth2/authorize?client_id=1583829982092726294" class="nav-apply">Подключить бота</a>
       </div>
+      <button type="button" class="finder" aria-label="Поиск и команды" aria-keyshortcuts="Control+k Meta+k" title="Поиск и команды (Ctrl + K)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><kbd>Ctrl K</kbd></button>
+      <button type="button" class="weather" aria-label="Зимнее оформление" title="Зимнее оформление" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" width="21" height="21" aria-hidden="true"><path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 4l3 3 3-3M9 20l3-3 3 3M3.5 10.5l4.2-1.1L6.6 5.3M17.4 18.7l-1.1-4.1 4.2-1.1M3.5 13.5l4.2 1.1-1.1 4.1M17.4 5.3l-1.1 4.1 4.2 1.1"/></svg></button>
       <div id="member"><a class="button" href="/panel">Войти →</a></div>
     </nav>
   </header>
@@ -56,6 +74,7 @@
   <main id="content" class="home" tabindex="-1">
     <section class="citadel-hero" aria-labelledby="home-title">
       <div class="hero-veil"></div>
+      <div class="sight" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <div class="home-shell citadel-copy">
         <div class="hero-kicker">Discord-бот для Rust</div>
         <h1 id="home-title">BUNKER</h1>
@@ -65,6 +84,7 @@
           <a class="button primary" href="https://discord.com/oauth2/authorize?client_id=1583829982092726294"><svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="currentColor"><path d="M20 5a17 17 0 0 0-5-1.6l-.6 1.3a18 18 0 0 0-4.8 0L9 3.4A17 17 0 0 0 4 5C1.5 9 .6 13 1 17.1a20 20 0 0 0 6 3.2l1.2-2-2-1 .5-.4a13 13 0 0 0 10.6 0l.5.4-2 1 1.2 2a20 20 0 0 0 6-3.2C23.4 13 22.5 9 20 5ZM8.5 15C6 15 6 10 8.5 10s2.5 5 0 5Zm7 0C13 15 13 10 15.5 10s2.5 5 0 5Z"/></svg>Установить бесплатно</a>
           <a class="button hero-secondary" href="/demo"><span aria-hidden="true">▷</span> Открыть демо</a>
         </div>
+        <a href="#features" class="explore"><svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" aria-hidden="true"><path d="M8 1v13m-5-5 5 5 5-5"/></svg> Возможности</a>
       </div>
     </section>
 

@@ -5,6 +5,7 @@ import contextlib
 import io
 import os
 import tempfile
+import sqlite3
 import time
 from types import SimpleNamespace as N
 from unittest.mock import patch
@@ -31,6 +32,18 @@ def reject(fn):
 async def run():
     with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), patch.dict(os.environ,BUNKER_DEVELOPER_ID=str(DEV)):
         a.DB=None
+        os.mkdir('data')
+        legacy=sqlite3.connect('data/bunker-access.db')
+        legacy.execute('CREATE TABLE network_players(uid TEXT PRIMARY KEY,name TEXT,region TEXT,playstyle TEXT,hours INTEGER,bio TEXT,contact TEXT,updated INTEGER)')
+        legacy.execute('INSERT INTO network_players VALUES(?,?,?,?,?,?,?,?)',(str(OWNER),'Before','EU','Vanilla',2,'','old',int(time.time())))
+        legacy.commit()
+        legacy.close()
+        previous=network.players({})['items'][0]
+        assert previous['name']=='Before' and previous['ref'] and previous['revision'] and not previous['profession']
+        a.DB.close()
+        a.DB=None
+        assert previous==network.players({})['items'][0]
+        network.player(OWNER,{},dict(op='delete',revision=previous['revision']))
         c=a.db()
         for gid in (GID,OTHER):
             c.execute('INSERT INTO grants VALUES(?,?,?,?,?,?,?,?)',(str(gid),'Clan','active',0,'','','',int(time.time())))
@@ -42,9 +55,17 @@ async def run():
         host=N(guilds=[guild],apps={GID:b},get_guild=lambda i:guild if i==GID else None,is_ready=lambda:True)
         form=dict(op='save',name='Player',bio='Looking for a team',contact='player_test',region='EU',playstyle='Vanilla',hours=1000)
         reject(lambda:network.player(MEMBER,{},form))
-        network.player(MEMBER,{},dict(form,consent=True))
+        network.player(MEMBER,{},dict(form,consent=True,profession='Билдер'))
         public=network.players({'search':'TEAM'})['items'];assert len(public)==1 and 'uid' not in public[0]
         assert network.players({'region':'NA'})['items']==[]
+        assert network.players({'profession':'Пилот'})['items']==[]
+        assert network.players({'profession':'Билдер'})['items']==public
+        post=dict(kind='player',target=public[0]['ref'],revision=public[0]['revision'])
+        assert network.directory(MEMBER,dict(post,op='view'))['views']==0
+        for _ in range(2):
+            assert network.directory(OWNER,dict(post,op='view'))['views']==1
+        reject(lambda:network.player(MEMBER,{},dict(op='delete',revision='stale')))
+        reject(lambda:network.directory(MEMBER,dict(post,op='report',reason='example')))
         reject(lambda:network.player(MEMBER,{},dict(form,consent=True,contact='https://invalid')))
         response=dict(gid=str(GID),op='respond',wipe=wipe,status='yes',role='Билдер')
         reject(lambda:network.readiness(host,MEMBER,dict(response,gid=str(OTHER))))
@@ -71,9 +92,36 @@ async def run():
             assert (await client.post('/api/wipe-ready',json={'gid':str(OTHER)},headers=headers)).status==403
             assert (await client.post('/api/wipe-ready',json={'gid':str(GID)},headers=headers)).status==200
             dev=dict(headers,Cookie=panel.cookie+'=developer')
+            report=dict(post,op='report',reason='Spam example')
+            assert (await client.post('/api/directory',json=report,headers=dev)).status==200
+            assert (await client.post('/api/directory',json=report,headers=dev)).status==400
+            assert (await client.post('/api/directory-reports',json={},headers=headers)).status==403
+            queue=await (await client.post('/api/directory-reports',json={},headers=dev)).json()
+            assert len(queue['items'])==1 and 'uid' not in queue['items'][0]['snapshot']
+            c.execute('UPDATE network_players SET updated=updated-60')
+            network.player(MEMBER,{},dict(form,revision=post['revision'],consent=True))
+            assert network.players({})['items'][0]['views']==1
+            decision=dict(id=queue['items'][0]['id'],decision='hide')
+            assert (await client.post('/api/directory-reports',json=decision,headers=dev)).status==400
+            assert (await client.post('/api/directory-reports',json=dict(decision,decision='dismiss'),headers=dev)).status==200
+            a.clan_profile_save(GID,OWNER,dict(name='Test',is_public=True))
+            clan=await (await client.post('/api/clan-profile',json=dict(gid=str(GID),op='get'),headers=headers)).json()
+            report=dict(report,kind='clan',target=str(GID),revision=clan['report_revision'])
+            assert (await client.post('/api/directory',json=report,headers=headers)).status==200
+            entry=network.reports(DEV,{})['items'][0]
+            assert 'contact_name' not in entry['snapshot']
+            network.reports(DEV,dict(id=entry['id'],decision='hide'))
+            assert not a.clan_profile_get(GID)['is_public']
+            a.persist('owner',OWNER,dict(name='Owner',guilds=[]))
+            auth=dict(headers,Cookie=panel.cookie+'=owner')
+            old=dict(gid=str(GID),op='save',edit_revision=clan['report_revision'],is_public=True)
+            assert (await client.post('/api/clan-profile',json=old,headers=auth)).status==400
+            assert not a.clan_profile_get(GID)['is_public']
+            assert len(network.reports(DEV,dict(closed=True))['items'])==2
             assert (await client.post('/api/system-health',json={},headers=dev)).status==200
             assert (await client.post('/api/player-moderate',json={'op':'remove','uid':str(MEMBER)},headers=dev)).status==200
         assert not network.players({})['items']
+        assert not c.execute('SELECT 1 FROM directory_views').fetchone()
         network.player(MEMBER,{},dict(form,consent=True))
         c.execute('UPDATE network_players SET updated=0');network.clean();assert not network.players({})['items']
         png=io.BytesIO();Image.new('RGB',(128,128),'red').save(png,format='PNG');media=base64.b64encode(png.getvalue()).decode()

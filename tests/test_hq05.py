@@ -56,8 +56,8 @@ async def run():
             _,actions=studio.apply_style((1,"Test",[]),items,style)
             menus=b.hq_view(actions,style["headings"]).children
             assert menus[-1].placeholder=="Помощь"
-            assert [o.value for o in menus[1].options][:2]==["lookup","desk"]
-            assert all(o.value!="review" for o in menus[1].options)
+            assert [o.value for o in menus[3].options][:2]==["lookup","desk"]
+            assert all(o.value!="review" for o in menus[3].options)
             for invalid in [dict(hidden=["alarm"]),dict(hidden=["refresh"]),dict(hidden=["fake"]),dict(headings={"fake":"x"})]:
                 try:
                     await edit("save",saved["rev"],invalid)
@@ -76,8 +76,9 @@ async def run():
             restored=await edit("undo",reset["rev"])
             assert restored["settings"]["управление"]==style
         view = b.hq_view(items)
-        assert len(view.children) == 4 and view.children[0].custom_id == "b7:alarm"
-        assert sorted(o.value for v in view.children[1:] for o in v.options) == sorted(
+        assert len(view.children) == 6 and view.children[0].custom_id == "b7:alarm"
+        assert [x.custom_id for x in view.children[1:3]] == ["b7:comms_lock.mute", "b7:comms_lock.unmute"]
+        assert sorted(o.value for v in view.children[3:] for o in v.options) == sorted(
             item.split("|")[0] for item in items if not item.startswith("alarm|"))
         assert b.tree.get_command("raid")
         def request(uid, roles):

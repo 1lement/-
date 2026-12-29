@@ -75,7 +75,11 @@ def daily(p, t):
 
 class Store:
     def __init__(self, path):
-        self.db = sqlite3.connect(path, timeout=0.25)
+        # A guild can be touched by the gateway loop and the web process at
+        # the same time.  SQLite should wait briefly for the writer instead
+        # of turning a transient lock into a lost installation checkpoint.
+        self.db = sqlite3.connect(path, timeout=5.0)
+        self.db.execute("PRAGMA busy_timeout=5000")
         self.db.execute("PRAGMA synchronous=FULL")
         self.db.execute(
             "create table if not exists bunker7(id integer primary key, value text)"
@@ -111,9 +115,19 @@ class Store:
         payload = json.dumps(self.s, ensure_ascii=False, separators=(",", ":"))
         if payload == self._saved:
             return
-        with self.db:
-            self.db.execute("replace into bunker7 values(1,?)", (payload,))
-        self._saved = payload
+        for attempt in range(4):
+            try:
+                with self.db:
+                    self.db.execute("replace into bunker7 values(1,?)", (payload,))
+                self._saved = payload
+                return
+            except sqlite3.OperationalError as exc:
+                message = str(exc).lower()
+                if "locked" not in message and "busy" not in message:
+                    raise
+                if attempt == 3:
+                    raise
+                time.sleep(0.05 * (2**attempt))
 
     def backup(self, path):
         db = sqlite3.connect(path)
@@ -146,8 +160,10 @@ class Store:
         a = self.top(key)
         return a.index(u) + 1 if u in a else "—"
 
-    def pay(self, u, why, bp=0, xp=0, scrap=0):
+    def pay(self, u, why, bp=0, xp=0, scrap=0, *, journal=True):
+        from .progress import remember
         p = self.user(u)
+        remember(p)
         previous_scrap = p["scrap"]
         old = lvl(p["xp"])
         p["bp"] += bp
@@ -170,11 +186,15 @@ class Store:
                 )
             )
             why += f" · ур. {n} +{prize} скрапа"
-        if hasattr(self, "journal"):
-            self.journal.money(u, why, bp, xp, p["scrap"] - previous_scrap)
+        remember(p)
+        delta = p["scrap"] - previous_scrap
+        if journal and hasattr(self, "journal"):
+            self.journal.money(u, why, bp, xp, delta)
+        row = dict(at=int(time.time()), reason=why, bp=bp, xp=xp, scrap=delta, balance=p["scrap"])
+        p["wallet12"] = [row, *p.get("wallet12", ())][:300]
         p["log"] = (
             [
-                f"{datetime.now(MSK):%d.%m %H:%M} {why} {bp:+} BP {xp:+} XP {scrap:+} скр."
+                f"{datetime.now(MSK):%d.%m %H:%M} {why} {bp:+} BP {xp:+} XP {delta:+} скр."
             ]
             + p["log"]
         )[:300]
@@ -221,6 +241,8 @@ class Store:
             if i not in d["done"] and d[k] >= target:
                 d["done"].append(i)
                 p["contracts"] += 1
+                if len(d["done"]) >= 3:
+                    p["triple12"] = 1
                 self.pay(
                     u, name, b, [25, 75, 150][i], s + (50 if len(d["done"]) == 3 else 0)
                 )
@@ -380,6 +402,10 @@ class Store:
     def rollover(self, t):
         if season(t) == self.s["season"]:
             return
+        from .progress import capture_wipe
+        boundary = int(datetime.fromisoformat(season(t)).replace(hour=22, tzinfo=MSK).timestamp())
+        for p in self.s["users"].values():
+            capture_wipe(p, boundary)
         top = self.top()
         self.s["archive"][self.s["season"]] = [[u, self.user(u)["bp"]] for u in top]
         for i, u in enumerate(top):

@@ -20,9 +20,11 @@ def screening(b,i,x):
     if p["minimum"]:
         age=re.search(r"(?<!\d)([1-9]\d)(?!\d)\D*$",x[0])
         b.check(age and int(age[1])>=s.get("clan",{}).get("age",16),"В конце первого поля укажите возраст. Проверьте минимальный возраст клана.")
-    until=max((v.get("finished",0) for v in s["cases"].values() if v.get("type")=="apply" and
-               v.get("closed") and str(v["u"])==str(i.user.id) and not v.get("signal","").startswith("Принят")),default=0)+p["cooldown"]*3600
-    b.check(time.time()>=until,f"Повторная заявка доступна <t:{int(until)}:R>.")
+    from bunker_recruitment import status
+    state=status(s,s["guild"],i.user.id)
+    b.check(not state["pending"],"У вас уже есть открытая заявка в этот клан.")
+    until=state["cooldown_until"]
+    b.check(not until,f"Повторная заявка доступна <t:{until}:R>.")
 
 def decision(s,z,accept,actor):
     z["reviewer"]=str(actor)
@@ -59,16 +61,16 @@ def register(b):
     async def rust(i:d.Interaction):
         p=config(b.s)
         card=d.Embed(title=p["title"]+" • Rust",colour=int(p["color"][1:],16))
-        card.description=f"Вайп <t:{p['wipe']}:R>" if p["wipe"] else "Дата вайпа не назначена."
+        from bunker_center import enabled
+        if enabled(b):
+            card.description=f"Вайп <t:{p['wipe']}:R>" if p["wipe"] else "Дата вайпа не назначена."
         for server in b.s.get("monitor",{}).values():
             card.add_field(name=server["name"],value=server_line(server),inline=False)
         await i.response.send_message(embed=card,ephemeral=True)
 
     @b.tree.command(name="season",description="Достижения и награды сезона")
     async def season(i:d.Interaction):
-        p=b.s["users"].get(str(i.user.id),{})
-        info=progress(p)
-        await i.response.send_message(f"Сезон {b.s['season']} · Ступень {info['tier']}/10\nГолос за неделю · {info['minutes']}/180 мин\n"+(" · ".join(info["badges"]) or "Выполните первый контракт."),ephemeral=True)
+        await b.handle(i, "me.season")
 
     @b.tree.command(name="wipe_plan",description="Вайп • просмотр, план, копирование и завершение")
     @d.app_commands.choices(действие=[d.app_commands.Choice(name=x.capitalize(),value=x)
@@ -103,6 +105,9 @@ def register(b):
         if действие=='архив':
             lines+= [f"<t:{h['wipe']}:d> • {h['plan'].get('server','—')} • готовы {h['counts']['yes']} • {h['plan'].get('progress',0)}%" for h in info['history'][:12]] or ['Архив пуст.']
         elif w:
+            for o in info['plan'].get('objectives',[]):
+                due=f" · <t:{o['due']}:R>" if o['due'] else ''
+                lines.append(f"{o['title']} · {o['done']}/{o['target']} · {o['name'] or 'Без назначения'}{due}")
             lines+=[f'<t:{w}:F> • /wipe_ready']+[f'{label} • {info["plan"][key]}' for key,label in labels.items() if key in info['plan']]
             if 'roster' in info:lines.insert(1,f'Для завершения укажите действие завершить и подтверждение {w}.')
         else:lines.append('Нет активного вайпа. Действие план или копировать, дата ДД.ММ.ГГГГ ЧЧ:ММ по Москве.')
@@ -131,26 +136,13 @@ def register(b):
         await i.response.send_message(f"WIPE CENTER • <t:{info['wipe']}:F>\nГотовы: {c['yes']} / Под вопросом: {c['maybe']} / Не смогут: {c['no']}\nВаш ответ: {mine['status'] if mine else 'не указан'}\nРоли: "+', '.join(f'{k}: {v}' for k,v in info['roles'].items()),ephemeral=True)
 
 def progress(p):
-    today=datetime.now(MSK).date()
-    monday=today-timedelta(days=today.weekday())
-    seconds=sum(r.get("voice",0) for k,r in p.get("days",{}).items() if str(monday)<=k<=str(today))
-    badges=[name for name,k,n in [("На связи","sec",3600),("Контрактник","contracts",1),("Ветеран","events",10),("Штурмовик","raids",5)] if p.get(k,0)>=n]
-    return dict(week=str(monday),minutes=seconds//60,badges=badges,tier=max(0,min(10,p.get("bp",0)//100)))
+    from ..core.progress import weekly
+    return weekly(p, time.time())
+
 
 def rewards(b):
-    for uid in list(b.db.online):
-        p=b.db.user(uid)
-        score=progress(p)
-        if score["minutes"]>=180 and p.get("paid_week")!=score["week"]:
-            p["paid_week"]=score["week"]
-            b.db.pay(uid,"Еженедельная награда · 3 ч",0,50,50)
-        key=b.s["season"]
-        if p.get("paid_season")!=key:
-            p.update(paid_season=key,paid_tier=0)
-        if score["tier"]>p.get("paid_tier",0):
-            count=score["tier"]-p.get("paid_tier",0)
-            p["paid_tier"]=score["tier"]
-            b.db.pay(uid,"Сезонный пропуск",0,0,count*25)
+    from ..core.progress import rewards as pay_earned
+    pay_earned(b.db, time.time())
 
 def server_line(v):
     status={"online":"В сети","offline":"Отключён","unknown":"Нет данных"}.get(v["status"],"Нет данных")
@@ -187,8 +179,8 @@ async def monitor(b,g,ids):
                     events=[]
                     if previous["status"]!=v["status"]:
                         events.append("Изменился статус")
-                    if previous.get("wipe") and v["wipe"] and previous["wipe"]!=v["wipe"]:
-                        events.append("Новый вайп")
+                    # The detected wipe date remains in monitoring data; only staff
+                    # explicitly publish wipe announcements via the web panel.
                     if previous["max"]>0 and previous["players"]>=previous["max"] and v["players"]<v["max"]:
                         events.append("Появились места")
                     if events:
@@ -206,11 +198,26 @@ async def monitor(b,g,ids):
         b.s["monitor"]=results
         b.db.save()
 
-def schedule(b,t):
+def calendar_problem(b,g,room=None,*,action="create"):
+    if not b.running04("events") or not b.community.enabled(b,action):
+        return "Откройте «Модули» и включите «Сборы и уведомления»."
+    for key in ("сборы",room):
+        if not key:
+            continue
+        channel=b.chan(g,key)
+        expected="text" if key=="сборы" else "voice"
+        if not channel or getattr(getattr(channel,"type",None),"name",expected)!=expected:
+            return f"Проверьте привязку канала «{key}» в разделе «Модули»."
+    return ""
+
+
+def schedule(b,t,g=None):
     s=b.s
-    if not access.enabled(s,"events") or not b.community.enabled(b,"create"):
+    if not b.running04("events") or not b.community.enabled(b,"create"):
         return
     for row in s.get("calendar",[]):
+        if g is not None and calendar_problem(b,g,row["room"]):
+            continue
         start=row["next"]
         step=row["repeat"]*86400
         if start<=t:
@@ -238,16 +245,11 @@ async def pulse(b,g):
     p=config(s)
     t=int(time.time())
     if b.chan(g,"сборы"):
-        schedule(b,t)
+        schedule(b,t,g)
     rewards(b)
     b.db.save()
-    if p["wipe"]:
-        for delta in [86400,3600,0]:
-            tag=str(p["wipe"])+"."+str(delta)
-            if t>=p["wipe"]-delta and t<p["wipe"]-delta+180 and tag not in s.get("wipe_sent",[]):
-                if await send(b,g,"сборы",f"☢ Вайп · <t:{p['wipe']}:F> · <t:{p['wipe']}:R>"):
-                    s["wipe_sent"]=(s.get("wipe_sent",[])+[tag])[-6:]
-                    b.db.save()
+    # Wipe announcements are published explicitly through WIPE CENTER.
+    # Merely creating a plan or reaching its date never sends a message.
     for key,z in list(s["cases"].items()):
         if z.get("type")!="apply":
             continue
@@ -275,7 +277,7 @@ async def pulse(b,g):
                 z.update(voice=room.id,signal="Собеседование")
                 b.db.save()
                 await c.send("Собеседование · "+room.mention)
-    for k,e in list(s["events"].items()):
+    for k,e in list(s["events"].items()) if b.running04("events") else ():
         if e["type"]=="Антирейд" and not e["closed"] and p["repeat"] and not e.get("repeated") and t>=e["start"]+p["repeat"]*60 and t<e["end"]:
             if await send(b,g,"сборы",f"🚨 Повторная тревога №{k} · Готовы {len(e.get('ready9',{}))} · Зайдите в «Рейд»."):
                 e["repeated"]=True

@@ -142,8 +142,8 @@ async def run(b):
             await sp.store_card(b, g, key, z, data)
             assert not z["hook"]
             for row in sp.tickets(b).values():
-                row["created"] -= 60
-            target = sp.new_case(b, trial, "report", ["Проверка"], leader)[1]
+                row["created"] -= 901
+            target = sp.new_case(b, trial, "report", ["Игрок нарушает правила"], leader)[1]
             assert (
                 target["owner_only"]
                 and not sp.allowed(b, leader, target)

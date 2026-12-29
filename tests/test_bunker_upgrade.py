@@ -145,6 +145,15 @@ async def run():
         a.dm_decide(host,DEV,OTHER,"reject")
         assert a.grant(OTHER)["status"]=="none"
         assert not a.db().execute("SELECT 1 FROM applications WHERE gid=?",(OTHER,)).fetchone()
+        a.initialize(host)
+        archived=a.db().execute("SELECT * FROM application_archive WHERE gid=?",(OTHER,)).fetchone()
+        assert archived["actor"]==DEV and archived["reason"] and archived["snapshot"]
+        await invalid(host,account,dict(good,gid=OTHER))
+        assert a.activate_basic(N(id=int(OTHER),name="Free"))
+        assert a.plan(OTHER)["name"]=="Basic"
+        host.guilds=[guild]
+        cards=a.admin(host,{}, {}, {})["records"]
+        assert [x["name"] for x in cards if x.get("connected")]==["Discord name"]
         a.web_metric("oauth")
         assert a.web_stats()["oauth_total"]==1
         a.db().close()

@@ -21,6 +21,7 @@ async def run():
                 assert (await client.get(path)).status==200
             assert (await client.get('/ui/demo.html')).status==404
             assert not (await (await client.get('/api/status')).json())['online']
+            assert (await client.get('/readyz')).status==503
             assert (await client.get('/api/state')).status==503
             async def submit(req):
                 assert req.headers['Origin']=='https://bunker.test'
@@ -32,14 +33,18 @@ async def run():
                 return r
             async def start(req):
                 raise web.HTTPFound('/panel')
+            async def ready(req):
+                return web.json_response({"ready":True})
             for _ in range(2):
                 app=web.Application()
                 app.router.add_post('/connect/a',submit)
                 app.router.add_get('/oauth/start',start)
+                app.router.add_get('/readyz',ready)
                 r=web.AppRunner(app)
                 await r.setup()
                 await web.UnixSite(r,sock).start()
                 try:
+                    assert (await (await client.get('/readyz')).json())['ready']
                     res=await client.post('/connect/a',data={'k':'ok'},headers={'Origin':'https://bunker.test','Cookie':'a=x'})
                     assert res.status==200 and await res.text()=='ok'
                     assert len(res.headers.getall('Set-Cookie'))==2 and res.cookies['s']['secure']
@@ -48,6 +53,7 @@ async def run():
                 finally:
                     await r.cleanup()
                 assert (await client.get('/')).status==200
+                assert (await client.get('/readyz')).status==503
                 assert (await client.post('/connect/a')).status==503
     print('OK · public pages, offline mode, isolated cookies, form, redirect, restart')
 if __name__=='__main__':

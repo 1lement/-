@@ -12,10 +12,7 @@ function face(parent,name,url){
  }
  return node
 }
-function toast(text){
- const t=el('div',document.body,text,'toast');t.setAttribute('role','status')
- setTimeout(()=>t.remove(),3800)
-}
+function toast(text){Desk.toast(Desk.message(text))}
 async function syncHeader(check=false){
  if(location.hostname==='127.0.0.1' && route==='/demo'){
    document.querySelector('.site-links')?.remove()
@@ -27,7 +24,7 @@ async function syncHeader(check=false){
  let me
  try{me=await api('me')}catch{return}
  if(run!==headerRun)return
- if(check&&identity&&identity.uid!==me.uid&&['/panel','/servers','/account','/developer'].includes(route)){location.reload();return}
+ if(check&&identity&&identity.uid!==me.uid&&['/panel','/servers','/account','/developer','/inbox'].includes(route)){location.reload();return}
  identity=me
  if(me.contact)for(const link of document.querySelectorAll('a[href="/contact"]'))link.href='https://discord.com/users/'+me.contact
  const node=$('#member');node.replaceChildren()
@@ -130,17 +127,75 @@ async function servers(){
  search.oninput=draw;draw()
 }
 window.addEventListener('hashchange',()=>{if(route==='/servers')servers().catch(trouble)})
+const licenseLabels={music:'Музыка',core:'CORE',cups:'Турниры',events:'События',wipe_center:'WIPE CENTER',tickets:'Тикеты',guests:'Гости',voice:'Голос',welcome:'Приветствие',heal9:'Восстановление структуры',automation:'Автоматизации'}
 async function developer(data){
  const d=data||await api('developer',{})
  page('1LEMENT  /  BUNKER','Панель разработчика')
- developerStats(main,d)
+ const serverId=new URLSearchParams(location.search).get('server')
+ const requests=el('section',main,'','admin')
+ if(serverId){
+   el('a',requests,'← Все серверы','button').href='/developer'
+   const current=d.records.find(r=>r.gid===serverId)
+   if(!current){el('p',requests,'Сервер или заявка больше не доступны.');return}
+   el('p',requests,(current.connected?(current.online?'Подключён':'Временно недоступен'):'Бот не подключён')+(current.owner?' · Владелец Discord '+current.owner:''))
+   const stamp=ts=>ts?new Date(ts*1000).toLocaleString('ru'):'нет записи'
+   el('p',requests,'Первая зафиксированная выдача · '+stamp(current.issued_at))
+   el('p',requests,'Последнее подключение Discord · '+stamp(current.connected_at))
+   grant(current)
+   const historyBox=el('details',requests)
+   el('summary',historyBox,'История лицензии и тарифа')
+   const log=el('div',historyBox)
+   const actions={basic:'Бесплатная установка',active:'Выдача или продление',paused:'Приостановка',resume:'Возобновление',rejected:'Отзыв',plan:'Тариф и модули',pro_end:'Срок PRO истёк',license_end:'Срок лицензии истёк'}
+   async function fetchHistory(before){
+     const result=await api('developer',{op:'license_history',gid:serverId,before})
+     if(!log.isConnected)return
+     if(!before)log.replaceChildren()
+     if(!result.items.length)el('p',log,'Записей пока нет. История ведётся с обновления модуля 10.')
+     for(const row of result.items){
+       const entry=el('article',log,'','card')
+       el('small',entry,new Date(row.ts*1000).toLocaleString('ru')+' · '+(row.actor==='system'?'Система':'Discord '+row.actor))
+       el('h4',entry,actions[row.event]||row.event)
+       const date=n=>n?new Date(n*1000).toLocaleString('ru'):'без срока'
+       for(const [label,s] of [['До',row.previous],['После',row.current]]){
+         if(!s.status)continue
+         el('p',entry,label+' · '+(s.status==='rejected'?'Отозвана':s.status==='none'?'Нет лицензии':names[s.status])+
+           (['active','expired','paused'].includes(s.status)?' · '+date(s.expires):'')+' · '+s.tier+(s.tier==='Pro'?' '+date(s.pro_until):''))
+         for(const [key,title] of [['deny','Запрещено вручную'],['allow','Разрешено вручную'],['disabled','Отключено всего']])
+           if(s[key]?.length)el('small',entry,title+' · '+s[key].map(k=>licenseLabels[k]||k).join(', ')+' ')
+       }
+       if(row.reason)el('p',entry,row.reason)
+     }
+     if(result.more){
+       const more=networkButton(log,'Показать ещё',async()=>{await fetchHistory(result.items.at(-1).id);more.remove()})
+     }
+   }
+   historyBox.ontoggle=()=>{if(historyBox.open&&!log.children.length)fetchHistory().catch(e=>toast(e.message))}
+   if(current.permissions){
+     const rights=el('details',requests)
+     el('summary',rights,'Фактические права бота в Discord')
+     el('p',rights,current.permissions.join(' · ')||'Нет разрешений')
+   }
+   return
+ }
  async function save(values,button){
- if(button)button.disabled=true
- try{const result=await api('developer',values);await developer(result);toast(result.delivery_ok===false?'Доступ сохранён. ЛС не доставлено — ссылка доступна на сайте.':result.delivery_ok===true?'Ссылка отправлена в Discord':'Сохранено')}catch(e){toast(e.message)}
- finally{if(button)button.disabled=false}
+ if(!button&&document.activeElement?.matches('button:enabled'))button=document.activeElement
+ if(button){if(button.disabled)return;button.disabled=true;button.setAttribute('aria-busy','true')}
+ const home=document.querySelector('.admin .form-dock:not([hidden])')
+ if(home&&values.op!=='home_content'&&!confirm('После действия правки главной страницы будут потеряны. Продолжить?')){
+   if(button){button.disabled=false;button.removeAttribute('aria-busy')}
+   return
+ }
+ try{
+   const result=await api('developer',values)
+   if(values.op==='home_content')document.dispatchEvent(new CustomEvent('bunker-season',{detail:values.winter}))
+   await developer(result)
+   toast(result.delivery_ok===false?'Доступ сохранён. ЛС не доставлено — ссылка доступна на сайте.':result.delivery_ok===true?'Ссылка отправлена в Discord':'Сохранено') }catch(e){Desk.failure(e,button?()=>button.click():null)}
+ finally{if(button){button.disabled=false;button.removeAttribute('aria-busy')}}
  }
  const m=d.metrics
- if(m)el('p',main,'RAM процесса · '+(m.current_ram??'—')+' МБ / Пик · '+(m.ram??'—')+' МБ / Нагрузка за 1 мин · '+(m.load??'—')+' / БД доступа · '+(m.access_size??'—')+' МБ / Все базы · '+m.size+' МБ / Свободно · '+m.free+' ГБ')
+ const stats=el('details',main,'','fold');el('summary',stats,'Сводка и ресурсы')
+ developerStats(stats,d)
+ if(m)el('p',stats,'RAM · '+(m.current_ram??'—')+' МБ / Пик · '+(m.ram??'—')+' МБ / Нагрузка · '+(m.load??'—')+' / БД доступа · '+(m.access_size??'—')+' МБ / Все базы · '+m.size+' МБ / Свободно · '+m.free+' ГБ')
  const sections=el('div',main,'','admin')
  function block(name,open=false){
  const details=el('details',sections);details.open=open;el('summary',details,name)
@@ -149,16 +204,19 @@ async function developer(data){
  const operations=block('Диагностика и копии')
  systemHealth(el('section',operations,'','card')).catch(e=>toast(e.message))
  const ads=block('Модерация анкет игроков');playerModeration(ads).catch(e=>toast(e.message))
+ const reports=block('Жалобы на игроков и кланы')
+ const queue=el('section',reports)
+ reports.ontoggle=()=>{if(reports.open){queue.replaceChildren();reportQueue(queue).catch(e=>toast(e.message))}}
  ops57(operations).catch(e=>toast(e.message))
  el('a',operations,'Поддержка →','button').href='/inbox'
  el('a',operations,'Модерация идей →','button').href='/ideas'
- const requests=block('Заявки и доступ',true)
- const test=el('button',requests,'Проверить ЛС разработчика');test.type='button'
+ const manual=block('Ручная выдача доступа')
+ const test=el('button',manual,'Проверить ЛС разработчика');test.type='button'
  test.onclick=async()=>{test.disabled=true;try{await api('developer',{op:'test_dm'});toast('Тестовое сообщение отправлено в Discord')}catch(e){toast(e.message)}finally{test.disabled=false}}
  function grant(item){
- const form=el('form',requests,'','grant')
+ const form=el('form',item?requests:manual,'','grant')
  if(item){
- el('small',form,names[item.status]+(item.expires?' · '+new Date(item.expires*1000).toLocaleString('ru'):''))
+ el('small',form,'Лицензия · '+({none:'Не выдана',active:'Активна',rejected:'Отозвана'}[item.status]||names[item.status])+(item.expires?' · '+new Date(item.expires*1000).toLocaleString('ru'):item.status==='active'?' · бессрочно':''))
  el('h3',form,item.name);el('p',form,'ID · '+item.gid+(item.applicant?' / Автор · '+item.applicant:''))
  if(item.details)el('p',form,item.details)
  if(item.install){
@@ -175,31 +233,52 @@ async function developer(data){
  }
  }
  const gid=item?null:inputField(form,'Выдать доступ вручную · Discord ID','text',20)
- const plan=el('select',el('label',form,'Тариф · Basic бесплатный, Pro платный (ручная активация)'))
+ const existing=item&&!['none','pending'].includes(item.status)
+ el('h4',form,'Тариф и доступ к модулям')
+ if(item?.plan?.legacy)el('p',form,'Старая конфигурация. Проверьте права перед сохранением. Текущий доступ сохранён.','warn')
+ const plan=el('select',el('label',form,'Тариф · PRO активируется вручную'))
  for(const n of ['Basic','Pro'])plan.add(new Option('BUNKER '+n,n))
  plan.value=item?.plan?.name||'Basic'
  const disabled=el('div',form,'','module-checks')
- el('small',disabled,'Отключить модули')
+ el('small',disabled,'Индивидуальные правила. Запреты сохраняются при окончании PRO. Разрешения сверх тарифа при истечении PRO сбрасываются.')
  const modules={}
- const moduleLabels={music:'Музыка',core:'CORE',cups:'Турниры',events:'События',tickets:'Тикеты',guests:'Гости',voice:'Голос',welcome:'Приветствие',heal9:'Восстановление структуры',automation:'Автоматизации'}
+ const moduleLabels=licenseLabels
  for(const [key,label] of Object.entries(moduleLabels)){
-   const box=el('input',el('label',disabled,label,'check'));box.type='checkbox';box.checked=item?.plan?.disabled?.includes(key)||false;modules[key]=box
+   const choice=el('select',el('label',disabled,label))
+   choice.add(new Option('По тарифу','default'))
+   choice.add(new Option('Разрешить','allow'))
+   choice.add(new Option('Запретить','deny'))
+   choice.value=item?.plan?.deny?.includes(key)?'deny':item?.plan?.allow?.includes(key)?'allow':'default'
+   modules[key]=choice
  }
- const requiredModules=tier=>d.plan_templates?.[tier]||[]
  function refreshModules(){
-   for(const [key,box] of Object.entries(modules))box.checked=requiredModules(plan.value).includes(key)
+   for(const [k,choice] of Object.entries(modules)){
+     choice.options[0].text='Тариф · '+(d.plan_templates?.[plan.value]?.includes(k)?'выкл.':'вкл.')
+   }
  }
- plan.onchange=refreshModules;if(!item)refreshModules()
- const blocked=()=>Object.keys(modules).filter(key=>modules[key].checked)
+ refreshModules()
+ const rules=value=>Object.keys(modules).filter(k=>modules[k].value===value)
+ const tierOptions=()=>({plan:plan.value,allow:rules('allow'),deny:rules('deny'),...proOptions()})
  const proDays=inputField(form,'Продлить Pro на дней · пусто: оставить срок, 0: бессрочно','number',20,false);proDays.min=0;proDays.max=3650;proDays.step=1
  const proInfo=el('p',form,item?.plan?.pro_expired?'Срок Pro закончился. Сейчас действует Basic.':item?.plan?.pro_until?'Pro до '+new Date(item.plan.pro_until*1000).toLocaleString('ru'):'Срок Pro можно задать отдельно от общего доступа.')
  function proOptions(){return plan.value==='Pro'&&proDays.value!==''?{pro_days:proDays.valueAsNumber}:{}}
  function validPro(){return plan.value!=='Pro'||proDays.reportValidity()}
  const syncPro=()=>{proDays.parentElement.hidden=plan.value!=='Pro';proInfo.hidden=plan.value!=='Pro'&&!item?.plan?.pro_expired}
  plan.onchange=()=>{refreshModules();syncPro()};syncPro()
- if(item){const p=el('button',form,'Сохранить тариф и модули');p.type='button';p.onclick=()=>{if(!validPro())return;if(plan.value==='Pro'&&item.plan?.name!=='Pro'&&!confirm('Подтвердите ручную активацию Pro.'))return;save({op:'plan',gid:item.gid,updated:item.updated,plan:plan.value,disabled:blocked(),override:true,...proOptions()},p)}}
+ if(existing){
+   const note=inputField(form,'Комментарий для истории','text',200,false)
+   const p=el('button',form,'Сохранить тариф и модули');p.type='button'
+   p.onclick=()=>{
+     if(!validPro())return
+     const term=plan.value==='Pro'?(proDays.value===''&&item.plan.name==='Pro'?' · срок без изменений':proDays.valueAsNumber?' · +'+proDays.value+' дн.':' · бессрочно'):''
+     if(!confirm('Сохранить '+plan.value+term+' и правила модулей для '+item.name+'? Общий срок лицензии не изменится.'))return
+     save({op:'plan',gid:item.gid,updated:item.updated,base_tier:item.plan.name,reason:note.value,...tierOptions()},p)
+   }
+ }
  if(item?.delivered)el('p',form,'Последний доставленный выпуск · '+item.delivered)
- const days=inputField(form,'Общий срок доступа BUNKER · дней (0 = бессрочно)','number');days.min=0;days.max=3650;days.step=1;days.value=0
+ el('h4',form,'Лицензия BUNKER')
+ if(existing)el('p',form,'Изменения тарифа сохраняются отдельно. Дни добавляются к оставшемуся сроку или отсчитываются от сегодняшнего дня, если лицензия истекла.')
+ const days=inputField(form,'Срок в днях · 0 для бессрочного доступа','number');days.min=0;days.max=3650;days.step=1;days.value=30
  const reason=inputField(form,'Причина решения для пользователя','text',200,false);reason.value=item?.reason||''
  const sendOnApprove=item?.status==='pending'?el('input',el('label',form,'После одобрения отправить ссылку заявителю в ЛС','check')):null
  if(sendOnApprove){sendOnApprove.type='checkbox';sendOnApprove.checked=true}
@@ -211,31 +290,53 @@ async function developer(data){
  const duration=preset??days.valueAsNumber
  if(!/^[0-9]{15,20}$/.test(id)){toast('Введите числовой ID сервера.');gid?.focus();return}
  if(status==='active'&&(!Number.isInteger(duration)||duration<0||duration>3650)){days.reportValidity();return}
- if(status!=='active'&&!confirm(title+' · '+id+'?'))return
- if(status==='active'&&(!validPro()||plan.value==='Pro'&&!confirm('Подтвердите ручную выдачу платного Pro.')))return
- save({op:status==='active'&&sendOnApprove?.checked?'approve_send':'decide',gid:id,status,plan:plan.value,disabled:blocked(),override:true,days:status==='active'?duration:0,reason:reason.value,updated:item?.updated,...proOptions()},btn)
+ if(status==='active'&&!existing&&!validPro())return
+ const warning=status==='active'?(duration?'Установить срок · '+duration+' дн.':'Выдать бессрочный доступ')+(!existing?' · '+plan.value:''):status==='paused'?'Остановить доступ. Срок лицензии продолжит идти.':item.status==='pending'?'Отклонить и архивировать заявку':'Отозвать лицензию и остановить доступ'
+ if(!confirm(warning+' · '+id+'?'))return
+ save({op:status==='active'&&sendOnApprove?.checked?'approve_send':'decide',gid:id,status,days:status==='active'?duration:0,reason:reason.value,updated:item?.updated,...(!existing&&status==='active'?tierOptions():{})},btn)
  }
  }
- for(const [n,title] of [[30,'1 мес'],[60,'2 мес'],[90,'3 мес'],[180,'6 мес'],[365,'1 год'],[0,'Навсегда']])decision('active',title,n)
+ for(const n of [30,60,90,180,365,0])decision('active',n?'+'+n+' дн.':'Бессрочно',n)
  decision('active','Свой срок',null)
- if(item){if(item.status!=='pending')decision('paused','Пауза',0);decision('rejected',item.status==='pending'?'Отклонить и удалить заявку':'Отозвать доступ',0)}
+ if(item?.status==='paused')networkButton(row,'Возобновить без продления',()=>save({op:'decide',gid:item.gid,status:'active',updated:item.updated,resume:true,reason:reason.value}))
+ if(item?.status==='active')decision('paused','Приостановить доступ',0)
+ if(item&&!['none','rejected'].includes(item.status))decision('rejected',item.status==='pending'?'Отклонить заявку':'Отозвать доступ',0)
  form.onsubmit=e=>e.preventDefault()
  }
- const filter=inputField(requests,'Поиск по серверу / ID','text',100,false)
- const statusFilter=el('select',el('label',requests,'Статус доступа'));for(const [v,t] of [['','Все'],['pending','Ожидают'],['active','Активные'],['expired','Истекли'],['paused','Пауза'],['none','Без доступа'],['rejected','Отозванные лицензии']])statusFilter.add(new Option(t,v))
- const before=requests.children.length
- d.records.sort((a,b)=>Number(b.status==='pending')-Number(a.status==='pending')).forEach(grant)
- const forms=Array.from(requests.children).slice(before)
- function filterRecords(){const q=filter.value.trim().toLowerCase();d.records.forEach((item,i)=>{forms[i].hidden=!( (!statusFilter.value||item.status===statusFilter.value)&&(item.name+' '+item.gid).toLowerCase().includes(q))})}
+ const filter=inputField(requests,'Название Discord или ID','search',100,false)
+ const statusFilter=el('select',el('label',requests,'Серверы'))
+ for(const [v,t] of [['','Подключённые'],['active','Активная подписка'],['inactive','Неактивная подписка'],['Basic','BASIC'],['Pro','PRO'],['offline','Без бота'],['pending','Заявки · '+d.records.filter(r=>r.status==='pending').length]])statusFilter.add(new Option(t,v))
+ const grid=el('div',requests,'','server-cards')
+ function filterRecords(){
+   const q=filter.value.trim().toLowerCase(),v=statusFilter.value
+   grid.replaceChildren()
+   for(const r of d.records){
+     if(!(r.name+' '+r.gid).toLowerCase().includes(q))continue
+     if(v==='pending'?r.status!=='pending':v==='offline'?r.connected||r.status==='pending':!r.connected)continue
+     if(v==='active'&&r.status!=='active'||v==='inactive'&&r.status==='active'||['Basic','Pro'].includes(v)&&r.plan.name!==v)continue
+     const card=el('a',grid,'','card')
+     card.href='/developer?server='+encodeURIComponent(r.gid);card.target='_blank';card.rel='noopener'
+     el('strong',card,r.name||r.gid)
+     el('small',card,(r.connected?(r.online?'В сети':'Недоступен'):'Нет подключения')+' · '+r.gid)
+     el('span',card,r.plan.name.toUpperCase()+' · '+(r.status==='active'?'Активна':r.status==='pending'?'Заявка':r.status==='none'?'Неактивна':r.status==='rejected'?'Отозвана':names[r.status])+(r.expires?' · '+new Date(r.expires*1000).toLocaleDateString('ru'):''))
+     if(r.plan.name==='Pro'&&r.plan.pro_until)el('small',card,'PRO до '+new Date(r.plan.pro_until*1000).toLocaleDateString('ru'))
+     if(r.plan.legacy)el('small',card,'Проверить старый тариф')
+   }
+   if(!grid.children.length)el('p',grid,'Серверов по этому фильтру нет.')
+ }
  filter.oninput=statusFilter.onchange=filterRecords
+ filterRecords()
  const clans=block('Каталог кланов · управление')
  const clanQuery=inputField(clans,'Поиск по названию, тегу или ID','search',100,false)
  const clanVisibility=el('select',el('label',clans,'Публичность'));for(const [v,t] of [['all','Все'],['public','Публичные'],['private','Скрытые']])clanVisibility.add(new Option(t,v))
  const clanLoad=el('button',clans,'Обновить серверы и карточки');clanLoad.type='button';const clanList=el('div',clans)
  let clanRows=[]
- function drawClans(){clanList.replaceChildren();const q=clanQuery.value.trim().toLowerCase();const found=clanRows.filter(c=>(c.name+' '+(c.tag||'')+' '+c.gid).toLowerCase().includes(q)&&(clanVisibility.value==='all'||Boolean(c.is_public)===(clanVisibility.value==='public')));el('p',clanList,'Найдено: '+found.length);for(const c of found){const row=el('article',clanList);el('h3',row,c.name+' · '+(c.tag||'без тега'));el('p',row,c.gid+' · '+(c.is_public?'Публичная':'Скрытая')+' · '+(c.recruiting?'Набор открыт':'Набор закрыт')+' · '+c.member_count+' участников');el('p',row,'Доступ: '+(names[c.access_status]||c.access_status||'—')+' · В голосе: '+(c.avg_online??'—'));el('a',row,'Карточка клана','button').href='/clan-profile?gid='+encodeURIComponent(c.gid);if(c.is_public){const hide=el('button',row,'Скрыть из каталога');hide.type='button';hide.onclick=async()=>{if(!confirm('Скрыть карточку '+c.name+'?'))return;hide.disabled=true;try{await api('developer',{op:'hide_clan',gid:c.gid});c.is_public=0;drawClans();toast('Карточка скрыта')}catch(e){toast(e.message)}finally{hide.disabled=false}}}}}
+ function drawClans(){clanList.replaceChildren();const q=clanQuery.value.trim().toLowerCase();const found=clanRows.filter(c=>(c.name+' '+(c.tag||'')+' '+c.gid).toLowerCase().includes(q)&&(clanVisibility.value==='all'||Boolean(c.is_public)===(clanVisibility.value==='public')));el('p',clanList,'Найдено: '+found.length);for(const c of found){const row=el('article',clanList);el('h3',row,c.name+' · '+(c.tag||'без тега'));el('p',row,c.gid+' · '+(c.is_public?'Публичная':'Скрытая')+' · '+(c.recruiting?'Набор открыт':'Набор закрыт')+' · '+c.member_count+' участников');el('p',row,'Доступ: '+(names[c.access_status]||c.access_status||'—')+' · В голосе: '+(c.avg_online??'—'));el('a',row,'Карточка клана','button').href='/clan-profile?gid='+encodeURIComponent(c.gid);if(c.is_public){const hide=el('button',row,'Скрыть из каталога');hide.type='button';hide.onclick=()=>Desk.run(hide,async()=>{if(!confirm('Скрыть карточку '+c.name+'?'))return;await api('developer',{op:'hide_clan',gid:c.gid});c.is_public=0;drawClans();toast('Карточка скрыта')})}}}
  clanQuery.oninput=clanVisibility.onchange=drawClans
- clanLoad.onclick=async()=>{clanLoad.disabled=true;try{clanRows=await api('clan-top-all',{limit:100});drawClans()}catch(e){toast(e.message)}finally{clanLoad.disabled=false}}
+ clanLoad.onclick=()=>Desk.run(clanLoad,async()=>{
+   const sk=Desk.skeleton(clanList)
+   try{clanRows=await api('clan-top-all',{limit:100});drawClans()}finally{sk.remove()}
+ })
  clans.addEventListener('toggle',()=>{if(clans.open&&!clanRows.length)clanLoad.click()})
 
  grant(null)
@@ -243,13 +344,22 @@ async function developer(data){
  el('p',tariffs,'Шаблоны применяются к новым выдачам. Действующие доступы меняются отдельно в карточке сервера.')
  for(const tier of ['Basic','Pro']){
    const card=el('fieldset',tariffs);el('legend',card,'BUNKER '+tier);const checks={}
-   for(const [key,label] of Object.entries({music:'Музыка',core:'ИИ CORE',cups:'Турниры',events:'События',tickets:'Тикеты',guests:'Гости',voice:'Голос',welcome:'Приветствие',heal9:'Восстановление структуры',automation:'Автоматизации'})){const f=el('input',el('label',card,label,'check'));f.type='checkbox';f.checked=!(d.plan_templates?.[tier]||[]).includes(key);checks[key]=f}
+   for(const [key,label] of Object.entries({music:'Музыка',core:'ИИ CORE',cups:'Турниры',events:'События',wipe_center:'WIPE CENTER',tickets:'Тикеты',guests:'Гости',voice:'Голос',welcome:'Приветствие',heal9:'Восстановление структуры',automation:'Автоматизации'})){const f=el('input',el('label',card,label,'check'));f.type='checkbox';f.checked=!(d.plan_templates?.[tier]||[]).includes(key);checks[key]=f}
    const btn=el('button',card,'Сохранить шаблон');btn.type='button';btn.onclick=()=>save({op:'plan_template',plan:tier,disabled:Object.keys(checks).filter(k=>!checks[k].checked)},btn)
  }
  const cms=block('Главная страница · контент')
  const copyFields={}
  for(const [k,label] of Object.entries({headline:'Слоган',intro:'Описание проекта',world:'Описание каталога',connect:'Текст подключения'})){const f=inputField(cms,label,'textarea',k==='headline'?120:500);f.value=d.home_content?.[k]||'';copyFields[k]=f}
- const saveHome=el('button',cms,'Опубликовать тексты главной');saveHome.type='button';saveHome.onclick=()=>save({op:'home_content',...Object.fromEntries(Object.entries(copyFields).map(([k,f])=>[k,f.value]))},saveHome)
+ const season=toggleControl(cms,'Зимнее оформление для посетителей',d.home_content?.winter!==false,()=>{})
+ el('p',cms,'Используется на всём портале. Личный выбор посетителя в меню со снежинкой имеет приоритет.')
+ const seasonDock=Desk.draft(cms,event=>{
+   if(!Desk.valid(cms))return
+   return save({op:'home_content',winter:season.checked,...Object.fromEntries(Object.entries(copyFields).map(([k,f])=>[k,f.value]))},event.currentTarget)
+ },()=>{
+   for(const [k,f] of Object.entries(copyFields))f.value=d.home_content?.[k]||''
+   season.checked=d.home_content?.winter!==false
+ },'Опубликовать тексты и оформление')
+ sections.append(seasonDock)
  const website=block('Объявления и обслуживание')
  const notice=inputField(website,'Объявление на всех страницах · очистите, чтобы убрать','textarea',400,false);notice.value=d.notice
  el('button',website,'Сохранить объявление').onclick=()=>save({op:'notice',notice:notice.value})
@@ -263,7 +373,7 @@ async function developer(data){
  const slot=el('article',news);el('p',slot,new Date(row.due*1000).toLocaleString('ru')+' · '+row.title)
  el('button',slot,'Отменить публикацию').onclick=()=>save({op:'unplan',id:row.id})
  }
- el('button',news,'Опубликовать выпуск','primary').onclick=()=>{if(confirm('Опубликовать на сайте и отправить в Штаб всех активных серверов?'))save({op:'publish',due:due.value?Date.parse(due.value)/1000:0,title:title.value,body:body.value})}
+ el('button',news,'Опубликовать выпуск','primary').onclick=()=>{if(Desk.valid(news)&&confirm('Опубликовать на сайте и отправить в Штаб всех активных серверов?'))save({op:'publish',due:due.value?Date.parse(due.value)/1000:0,title:title.value,body:body.value})}
  const sessions=block('Сеансы Discord')
  for(const [uid,count] of d.browsers){
  const row=el('div',sessions,'','row');el('b',row,uid+' · '+count)
@@ -272,26 +382,73 @@ async function developer(data){
  const logs=block('Журнал доступа и ошибок')
  for(const [time,event] of d.audit)el('p',logs,new Date(time*1000).toLocaleString('ru')+' · '+event)
 }
-async function inbox(target='',data=null){
- const box=data||await api('inbox',{target})
- page('BUNKER','Уведомления и поддержка')
- const layout=el('div',main,'','layout'),list=el('div',layout),body=el('article',layout)
- if(box.developer){
- el('h3',list,'Обращения')
- for(const uid of box.threads)el('button',list,uid).onclick=()=>inbox(uid).catch(trouble)
+async function inbox(request){
+ const initial=Number(new URLSearchParams(location.search).get('ticket'))
+ if(!request)page('BUNKER','Обращения')
+ const loading=Desk.skeleton(main)
+ const box=await api('inbox',request||(initial?{op:'read',ticket:initial}:{})).finally(()=>loading.remove())
+ const t=box.current,admin=box.developer,q=box.queue
+ history.replaceState(null,'',t?'/inbox?ticket='+t.id:'/inbox')
+ page('BUNKER  /  ПОДДЕРЖКА',admin?'Обращения пользователей':'Мои обращения')
+ const root=el('section',main,'','ticket09')
+ const stamp=ts=>new Date(ts*1000).toLocaleString('ru')
+ const open=(node,text,data,cls)=>networkButton(node,text,()=>inbox(data),cls)
+ const queues=el('div',root,'','server-cards')
+ for(const [key,title] of [['active','Активные'],['closed','Закрытые']]){
+   const btn=open(queues,title+' · '+box.counts[key],{queue:key})
+   btn.setAttribute('aria-pressed',String(q===key))
  }
- el('h3',list,'События')
- for(const a of box.alerts)el('p',list,a)
- el('h3',body,box.developer?'Диалог · '+box.target:'Написать 1lement')
- for(const msg of box.messages){
- el('small',body,(msg.sender===box.target?'Пользователь':'1lement')+' · '+new Date(msg.ts*1000).toLocaleString('ru'))
- el('p',body,msg.body)
+ function compose(parent){
+   const form=el('form',parent,'','card')
+   let subject,category,priority
+   if(!t){
+     subject=inputField(form,'Название обращения','text',100)
+     category=select57(form,'Тема',['Помощь','Ошибка','Установка','Доступ','Steam'].map(k=>[k,k]))
+     priority=select57(form,'Приоритет',['Обычный','Высокий','Низкий'].map(k=>[k,k]))
+   }
+   const text=inputField(form,'Сообщение без паролей и кодов','textarea',900)
+   if(admin)for(const template of ['Принято в работу','Уточните шаги до ошибки. Секреты присылать не нужно.','Исправлено, проверьте ещё раз.'])networkButton(form,template,()=>text.value=template)
+   const btn=el('button',form,t?'Отправить ответ':'Создать обращение','primary')
+   form.onsubmit=async e=>{
+     e.preventDefault()
+     if(btn.disabled||!Desk.valid(form))return
+     btn.disabled=true
+     try{await inbox(t?{op:'reply',ticket:t.id,body:text.value}:{op:'create',subject:subject.value,category:category.value,priority:priority.value,body:text.value});toast(t?'Ответ отправлен':'Обращение создано')}
+     catch(err){Desk.failure(err,()=>btn.click())}finally{btn.disabled=false}
+   }
  }
- const category=select57(body,'Тема',[['Помощь','Помощь'],['Ошибка','Ошибка'],['Установка','Установка'],['Доступ','Доступ'],['Steam','Steam']])
- const priority=select57(body,'Приоритет',[['Обычный','Обычный'],['Высокий','Высокий'],['Низкий','Низкий']])
- const text=inputField(body,'Сообщение без паролей и кодов','textarea',840)
- if(box.developer)for(const template of ['Принято в работу','Уточните шаги до ошибки. Секреты присылать не нужно.','Исправлено, проверьте ещё раз.'])action(body,template,()=>text.value=template)
- const btn=el('button',body,'Отправить','primary')
- btn.onclick=async()=>{if(!text.reportValidity()||!text.value.trim())return;btn.disabled=true;try{await inbox(box.target,await api('inbox',{target:box.target,body:'['+category.value+' · '+priority.value+'] '+text.value}))}catch(e){toast(e.message)}finally{btn.disabled=false}}
- el('button',body,'Обновить').onclick=()=>inbox(box.target).catch(trouble)
+ if(t){
+   const thread=el('article',root,'','card')
+   el('h3',thread,'№'+t.id+' · '+t.subject)
+   el('small',thread,[t.category,t.priority,admin?'Discord '+t.uid:'',t.closed?'Закрыто '+stamp(t.closed):'Активно'].filter(Boolean).join(' · '))
+   for(const m of box.messages){
+     const msg=el('section',thread,'',m.sender===t.uid?'question':'answer')
+     el('small',msg,(m.sender===t.uid?(admin?'Пользователь':'Вы'):'Разработчик')+' · '+stamp(m.ts))
+     el('p',msg,m.body)
+   }
+   if(!t.closed)compose(thread)
+   else el('p',thread,'Обращение закрыто. Переписка доступна для чтения.')
+   open(thread,'Обновить',{op:'read',ticket:t.id})
+   if(!t.closed||admin)networkButton(thread,t.closed?'Открыть снова':'Закрыть обращение',async()=>{
+     if(t.closed||confirm('Закрыть обращение №'+t.id+'?'))await inbox({op:t.closed?'reopen':'close',ticket:t.id})
+   })
+ }else{
+   if(!admin){
+     const create=el('details',root,'','fold');el('summary',create,'＋ Новое обращение')
+     create.open=!box.counts.active&&!box.counts.closed;compose(create)
+   }
+   if(!q)el('p',root,'Выберите очередь обращений.')
+   else if(!box.tickets.length)el('p',root,q==='active'?'Нет активных обращений.':'Нет закрытых обращений.')
+   for(const row of box.tickets){
+     const btn=open(root,'№'+row.id+' · '+row.subject,{op:'read',ticket:row.id})
+     btn.classList.add('ticket-row')
+     el('small',btn,[row.category,row.priority,admin?'Discord '+row.uid:'',stamp(row.updated)].filter(Boolean).join(' · '))
+   }
+ }
+ const step=t?80:30
+ const nav=offset=>({queue:q,offset,...(t?{op:'read',ticket:t.id}:{})})
+ if(box.offset)open(root,'Новее',nav(Math.max(0,box.offset-step)))
+ if(box.more)open(root,'Ранее',nav(box.offset+step))
+ const alerts=el('details',main,'','fold');el('summary',alerts,'Уведомления · '+box.alerts.length)
+ for(const a of box.alerts)el('p',alerts,a)
 }

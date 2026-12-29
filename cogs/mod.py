@@ -2,7 +2,7 @@ from ..core import window as private_window
 import render_budget
 from ..core import access as access8
 import logging
-import time, asyncio, secrets, logging, re, io, collections
+import time, asyncio, secrets, re, io, collections
 from datetime import timedelta
 import discord as d
 from ..core.layout import *
@@ -319,8 +319,8 @@ async def release(g, key, z):
                 await g.unban(ban.user, reason="Bunker74:case " + key + " / снятие")
             else:
                 raise ValueError("В Discord действует другой бан")
-    elif k == "voicemute" and m:
-        if not m.voice:
+    elif k == "voicemute":
+        if not m or not m.voice:
             raise ValueError("Ожидание входа в войс")
         if m.voice.mute:
             await m.edit(mute=False, reason="Bunker74:case " + key)

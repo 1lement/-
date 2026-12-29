@@ -26,29 +26,33 @@ async function profile(gid,data){
  data=data||await api('profile',{gid})
  page('МОЙ ПРОФИЛЬ',data.guild)
  el('a',main,'← Мои серверы','button').href='/servers'
- const dossier=el('section',main,'','card player-dossier');el('small',dossier,'BUNKER / PLAYER');el('h3',dossier,data.name||data.guild);el('p',dossier,(data.roles||[]).join(' · ')||'Участник');el('p',dossier,'BUNKER '+(data.plan||'Basic'))
- const grid=el('div',main,'','grid')
- for(const [k,name] of Object.entries({xp:'Опыт',bp:'BP',scrap:'Скрап',events:'Сборы',raids:'Рейды',sec:'Часы в голосе',contracts:'Контракты'})){
- const card=el('div',grid,'','card')
- el('small',card,name);el('h3',card,k==='sec'?(data.stats[k]/3600).toFixed(1):data.stats[k])
- }
- if(data.progress?.week){
- const p=data.progress
- el('h3',main,'Сезонный пропуск · '+p.tier+'/10')
- const bar=el('progress',main);bar.max=10;bar.value=p.tier
- el('p',main,'За неделю в голосе · '+p.minutes+' / 180 мин')
-  const badges=el('div',main,'','badges57')
- for(const [name,goal] of Object.entries({'На связи':'1 час в голосе','Контрактник':'1 контракт','Ветеран':'10 сборов','Штурмовик':'5 рейдов'})){
- const unlocked=p.badges.includes(name)
- const cell=el('div',badges,'','entry57')
- el('small',cell,unlocked?'★ Открыто':'Цель');el('h4',cell,name);el('div',cell,goal)
- }
+ if(data.player){
+   playerProfile12(el('div',main,'','p12'),gid,data)
+ }else{
+   const dossier=el('section',main,'','card player-dossier');el('small',dossier,'BUNKER / PLAYER');el('h3',dossier,data.name||data.guild);el('p',dossier,(data.roles||[]).join(' · ')||'Участник');el('p',dossier,'BUNKER '+(data.plan||'Basic'))
+   const grid=el('div',main,'','grid')
+   for(const [k,name] of Object.entries({xp:'Опыт',bp:'BP',scrap:'Скрап',events:'Сборы',raids:'Рейды',sec:'Часы в голосе',contracts:'Контракты'})){
+   const card=el('div',grid,'','card')
+   el('small',card,name);el('h3',card,k==='sec'?(data.stats[k]/3600).toFixed(1):data.stats[k])
+   }
+   if(data.progress?.week){
+   const p=data.progress
+   el('h3',main,'Сезонный пропуск · '+p.tier+'/10')
+   const bar=el('progress',main);bar.max=10;bar.value=p.tier
+   el('p',main,'За неделю в голосе · '+p.minutes+' / 180 мин')
+    const badges=el('div',main,'','badges57')
+   for(const [name,goal] of Object.entries({'На связи':'1 час в голосе','Контрактник':'1 контракт','Ветеран':'10 сборов','Штурмовик':'5 рейдов'})){
+   const unlocked=p.badges.includes(name)
+   const cell=el('div',badges,'','entry57')
+   el('small',cell,unlocked?'★ Открыто':'Цель');el('h4',cell,name);el('div',cell,goal)
+   }
+   }
  }
  const workspace=el('div',main,'','imm-player-grid')
  const panel=(name)=>{const card=el('section',workspace,'','card');el('h3',card,name);return card}
  const calendar=panel('Мои ближайшие сборы');if(!data.upcoming?.length)el('p',calendar,'Нет предстоящих сборов с вашим участием.');for(const r of data.upcoming||[])el('p',calendar,r.name+' · '+new Date(r.start*1000).toLocaleString('ru'))
  const member08=panel('Карточка участника');card08(member08,gid).catch(()=>el('p',member08,'Карточка доступна участникам клана.'))
- const wipePanel=panel('WIPE CENTER');wipeCenter(wipePanel,gid).catch(e=>el('p',wipePanel,e.message==='403'?'Раздел недоступен: проверьте роль и модуль сборов.':'Не удалось загрузить готовность к вайпу.'))
+ const wipePanel=panel('WIPE CENTER');wipeCenter(wipePanel,gid).catch(e=>el('p',wipePanel,e.message==='403'?'Раздел недоступен: проверьте роль и модуль WIPE CENTER.':'Не удалось загрузить готовность к вайпу.'))
  const activity=panel('Моя активность');if(!data.days?.length)el('p',activity,'Нет данных.');for(const [date,msg,sec] of data.days||[])el('p',activity,date+' · '+msg+' сообщ. · '+Math.round(sec/60)+' мин')
  const leave=panel('Отпуск');el('p',leave,data.leave*1000>Date.now()?'До '+new Date(data.leave*1000).toLocaleString('ru'):'Нет активного отпуска.');for(const r of (data.cases||[]).filter(r=>r.kind==='leave'))el('p',leave,(r.days||0)+' дн. · '+r.status)
  const applications=panel('Мои заявки');if(!data.applications?.length&&!data.cases?.some(r=>r.kind==='apply'))el('p',applications,'Нет заявок.');for(const r of data.applications||[])el('p',applications,r.name+' · '+({pending:'На рассмотрении',approved:'Одобрено',rejected:'Отклонено'}[r.status]||r.status));for(const r of (data.cases||[]).filter(r=>r.kind==='apply'))el('p',applications,r.status)
@@ -56,7 +60,15 @@ async function profile(gid,data){
  for(const [key,name,on] of data.prefs){
  const row=el('div',main,'','row');el('strong',row,name)
  const btn=el('button',row,on?'Включены':'Выключены',on?'on':'')
- btn.onclick=()=>{btn.disabled=true;api('notify',{key,gid,enabled:!on}).then(r=>profile(gid,r)).catch(trouble)}
+ let enabled=on
+ btn.setAttribute('role','switch')
+ function paint(){btn.setAttribute('aria-checked',String(enabled));btn.classList.toggle('on',enabled);btn.textContent=enabled?'Включены':'Выключены'}
+ paint()
+ btn.onclick=()=>Desk.run(btn,async()=>{
+   enabled=!enabled;paint()
+   try{await api('notify',{key,gid,enabled});toast('Настройки уведомлений сохранены')}
+   catch(e){enabled=!enabled;paint();btn.classList.add('rollback');throw e}
+ })
  }
 }
 async function overview(form,key){
@@ -161,6 +173,10 @@ function builder(form,data,done){
  select.add(new Option('Выберите канал',''))
  for(const [id,title] of data.pools.text||[])if(id!==data.config.channels?.['обновления'])select.add(new Option(title+' · '+id,id))
  select.required=true
+ if(select.options.length===1){
+   Desk.empty(controls,'Нет доступного канала','Привяжите текстовый канал для публикаций.','Привязки каналов',()=>location.assign('/panel?section=channels'),'Hash')
+   screen.remove();select.parentElement.remove();return
+ }
  const title=el('input',el('label',controls,'Заголовок'));title.required=true;title.maxLength=120
  const body=el('textarea',el('label',controls,'Сообщение'));body.rows=5;body.maxLength=2000;body.required=true
  const color=el('input',el('label',controls,'Цвет'));color.type='color';color.value='#ff773f'
@@ -218,14 +234,16 @@ function builder(form,data,done){
  for(const field of [title,body,color])field.oninput=refresh
  refresh()
  const button=el('button',controls,'Опубликовать','primary'),status=el('p',controls)
+ Desk.draft(form,()=>form.requestSubmit(button),()=>{form.replaceChildren();done();builder(form,data,done)},'Опубликовать')
  form.onsubmit=async e=>{
  e.preventDefault()
+ if(button.disabled||!Desk.valid(form))return
  if(!confirm('Опубликовать в «'+select.selectedOptions[0].text+'» на сервере «'+data.guild+'»?'))return
  button.disabled=true
  try{
  await api('announce',{channel:select.value,title:title.value,body:body.value,color:color.value,fields:values()})
- done();status.textContent='Объявление опубликовано.'
- }catch(err){status.textContent=err.message==='409'?'Подождите 10 секунд и проверьте выбранный сервер.':err.message}
+ done();form.dispatchEvent(new Event('clean'));status.textContent='Объявление опубликовано.';toast(status.textContent)
+ }catch(err){Desk.failure(err,()=>button.click());status.textContent=err.message==='409'?'Подождите 10 секунд и проверьте выбранный сервер.':Desk.message(err)}
  finally{button.disabled=false}
  }
 }

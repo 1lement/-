@@ -40,9 +40,11 @@ def snapshot(b, g):
     support = getattr(b, "support", None)
     cfg = dict(clan=clan, voice=s.get("voice"), logmode=s.get("logmode","normal"),
         moderation=dict(filter=bool(s.get("filter")), ladder=bool(s.get("ladder")),
-                        words=s.get("blockedwords",[])),
+                        words=s.get("blockedwords",[]),
+                        radio={"minutes":5,"operators":[],"protected":[],**s.get("radio_settings",{})}),
         rights={k:s.get("modrights",{}).get(k,n) for k,n in limits.items()},
         support=dict(raid=bool(s.get("support_raid")),
+                     cooldown=s.get("support_complaint_cooldown",15),
                      times=s.get("support_times",[15,30,60,1440]),
                      templates=s.get("support_templates",getattr(support,"defaults",[]))))
     choices, pools = {}, {}
@@ -140,24 +142,8 @@ def changes(b,g,data,state=None):
         return {"web_questions":v}
     require(isinstance(v,dict))
     if group in GROUPS:
-        key, raw = v.get("key"), v.get("id")
-        require(isinstance(key,str) and key in state["config"][group])
-        require(isinstance(raw,str) and raw.isdecimal() and len(raw)<=20)
-        uid = int(raw)
-        try:
-            b.console8.verify_target(b,g,group,key,uid)
-        except ValueError as exc:
-            raise web.HTTPBadRequest(text=str(exc))
-        patch = {group:{**s[group],key:uid}}
-        if group=="roles" and uid not in s.get("preserved",[]):
-            patch["preserved"] = [*s.get("preserved",[]),uid]
-        if group=="channels":
-            panels = s.get("panels",{}).copy()
-            panels.pop(key,None)
-            if key=="рейтинг":
-                panels.pop("week76",None)
-            patch["panels"]=panels
-        return patch
+        require(isinstance(v.get("key"),str))
+        return binding_changes(b,g,state,{group:{v["key"]:v.get("id")}})
     require(v.keys()==state["config"][group].keys())
     if group=="exceptions":
         import re
@@ -215,7 +201,17 @@ def changes(b,g,data,state=None):
     if group=="moderation":
         require(type(v["filter"]) is bool and type(v["ladder"]) is bool)
         require(isinstance(v["words"],list) and len(v["words"])<=500)
+        radio = v.get("radio", state["config"]["moderation"]["radio"])
+        require(isinstance(radio,dict) and set(radio)=={"minutes","operators","protected"})
+        radio = dict(radio)
+        radio["minutes"] = number(radio["minutes"],1,30)
+        for field in ("operators","protected"):
+            ids = radio[field]
+            require(isinstance(ids,list) and len(ids)<=100 and all(isinstance(n,str) and n.isdecimal() and len(n)<=20 for n in ids))
+            require(all(int(n)!=g.id and g.get_role(int(n)) and not g.get_role(int(n)).managed for n in ids),"Выберите существующие роли Discord.")
+            radio[field] = list(dict.fromkeys(ids))
         return dict(filter=v["filter"],ladder=v["ladder"],
+                    radio_settings=radio,
                     blockedwords=list(dict.fromkeys(string(x,500).lower() for x in v["words"])))
     if group=="support":
         times, templates = v["times"],v["templates"]
@@ -224,10 +220,53 @@ def changes(b,g,data,state=None):
         require(times==sorted(set(times)), "Интервалы должны строго возрастать.")
         require(isinstance(templates,list) and len(templates)<=25,"Максимум 25 шаблонов.")
         return dict(support_times=times,support_raid=v["raid"],
+            support_complaint_cooldown=number(v.get("cooldown",s.get("support_complaint_cooldown",15)),1,1440),
             support_templates=[string(t,500) for t in templates],support_rev=s.get("support_rev",0)+1,
             support_cases={k:dict(z,dirty=True) if z.get("state")!=7 else z
                            for k,z in s.get("support_cases",{}).items()})
     raise web.HTTPBadRequest()
+
+
+def binding_changes(b,g,state,sections):
+    """Check all channel/category IDs together. Empty strings remove only the link."""
+    patch={}
+    bindings={}
+    for group in ("cats","channels"):
+        if group not in sections:
+            continue
+        edits=sections[group]
+        require(isinstance(edits,dict) and edits and edits.keys() <= state["config"][group].keys())
+        targets=b.s[group].copy()
+        taken={uid for slot,uid in targets.items() if uid and slot not in edits}
+        for slot,raw in edits.items():
+            if raw=="":
+                targets.pop(slot,None)
+                continue
+            require(isinstance(raw,str) and raw.isascii() and raw.isdecimal()
+                    and len(raw)<=20 and 0<int(raw)<2**64, "Проверьте ID объекта Discord.")
+            uid=int(raw)
+            require(uid not in taken, "Объект уже выбран для другой привязки.")
+            taken.add(uid)
+            targets[slot]=uid
+        bindings[group]=targets
+    for group,targets in bindings.items():
+        for slot in sections[group]:
+            if slot in targets:
+                uid=targets[slot]
+                try:
+                    b.console8.verify_target(b,g,group,slot,uid,bindings=bindings)
+                except ValueError as exc:
+                    raise web.HTTPBadRequest(text=str(exc)) from exc
+                if b.s.get("safe_install"):
+                    external=patch.setdefault("installation_external",dict(b.s.get("installation_external",{})))
+                    external[group]=sorted(set(external.get(group,())) | {uid})
+            if group=="channels":
+                panels=patch.setdefault("panels",b.s.get("panels",{}).copy())
+                panels.pop(slot,None)
+                if slot=="рейтинг":
+                    panels.pop("week76",None)
+        patch[group]=targets
+    return patch
 
 
 def batch(b,g,data):
@@ -238,31 +277,13 @@ def batch(b,g,data):
     sections=data.get("sections")
     require(isinstance(sections,dict) and sections and sections.keys()<=state["config"].keys())
     require(b.s.get("guild")==g.id, "Сначала завершите /setup.")
-    patch={}
     require(not ("roles" in sections and "bindings" in sections))
+    patch=binding_changes(b,g,state,sections)
     for key,value in sections.items():
         if key in ("bindings","roles"):
             patch.update(bunker_roles.binding_patch(b,g,value,state["config"]["roles"]))
-            continue
-        if key not in GROUPS:
+        elif key not in GROUPS:
             patch.update(changes(b,g,dict(group=key,value=value,version=state["version"]),state))
-            continue
-        require(isinstance(value,dict) and value and value.keys()<=state["config"][key].keys())
-        targets=b.s[key].copy()
-        for slot,raw in value.items():
-            item=changes(b,g,dict(group=key,value=dict(key=slot,id=raw),version=state["version"]),state)
-            require(int(raw) not in [n for k,n in targets.items() if k!=slot], "Объект уже выбран для другой привязки.")
-            targets[slot]=int(raw)
-            if key=="channels":
-                panels=patch.setdefault("panels",b.s.get("panels",{}).copy())
-                panels.pop(slot,None)
-                if slot=="рейтинг":
-                    panels.pop("week76",None)
-            if key=="roles":
-                preserved=patch.setdefault("preserved",list(b.s.get("preserved",[])))
-                if int(raw) not in preserved:
-                    preserved.append(int(raw))
-        patch[key]=targets
     if "moderation" in sections and "web_guard" not in patch:
         patch["web_guard"]=state["config"]["guard"]
     return patch
@@ -284,14 +305,15 @@ def commit(b,g,uid,patch,group):
                 delta[field][key]=[list(map(str,v)) if isinstance(v,list) else str(v) if v else None for v in pair]
         audit.append(dict(actor=str(uid),ts=int(time.time()),changes=delta))
         patch["permission_history"] = audit[-30:]
+    changed = []
     if "disabled8" in patch:
-        changed = [k for k,v in patch["disabled8"].items() if v != s.get("disabled8",{}).get(k)]
+        changed = [k for k,v in patch["disabled8"].items() if v != s.get("disabled8",{}).get(k,False)]
         if changed:
             now = time.monotonic()
-            wait = MODULE_CHANGE_COOLDOWN - (now - _module_change_at.get(g.id, 0))
+            wait = MODULE_CHANGE_COOLDOWN - (now - _module_change_at.get(g.id, -MODULE_CHANGE_COOLDOWN))
             if wait > 0:
-                raise web.HTTPTooManyRequests(text=f"Изменение модулей доступно через {int(wait)+1} сек.")
-            _module_change_at[g.id] = now
+                raise web.HTTPTooManyRequests(text=f"Изменение модулей доступно через {int(wait)+1} сек.",
+                                              headers={"Retry-After":str(int(wait)+1)})
     old = s.copy()
     s.update(patch)
     s["rev8"] = s.get("rev8",0)+1
@@ -307,6 +329,8 @@ def commit(b,g,uid,patch,group):
         if 'clan' in patch:
             b.db.save()
         raise
+    if changed:
+        _module_change_at[g.id] = time.monotonic()
     if "logging72" in patch and hasattr(b,"journal"):
         b.journal.flags=s["logging72"]
         for key,enabled in s["logging72"].items():

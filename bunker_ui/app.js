@@ -11,10 +11,25 @@ let activeGuild=null
 const previewAPI=route==='/demo'?demoFlow():null
 document.body.dataset.screen=route.slice(1)||'home'
 async function api(action,data){
- if(previewAPI)return previewAPI(action,data)
+ if(previewAPI&&action!=='home-content')return previewAPI(action,data)
  if(data&&activeGuild)data={gid:activeGuild,...data}
- const r=await fetch('/api/'+action,{...(data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{}),signal:AbortSignal.timeout(action==='installation'?300000:25000)})
- if(r.status===400||action==='installation'&&r.status===409)throw Error(await r.text());if(!r.ok)throw Error(String(r.status))
+ const limit=action==='installation'?305000:action==='toggle'||(action==='save'&&(data?.sections?.modules||data?.group==='modules'))?75000:25000
+ const r=await fetch('/api/'+action,{...(data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{}),signal:AbortSignal.timeout(limit)})
+ if(r.status===429&&r.headers.get('Retry-After')?.match(/^\d+$/))throw Error('Повторите через '+r.headers.get('Retry-After')+' с.')
+ if(!r.ok){
+   let detail=''
+   try{
+     const payload=await r.clone().json()
+     detail=payload?.error?.message||''
+   }catch{}
+   if(!detail)detail=await r.text()
+   const error=Error(detail||String(r.status))
+   error.status=r.status
+   error.code=r.headers.get('X-Bunker-Error-Code')||''
+   error.requestId=r.headers.get('X-Bunker-Request-ID')||''
+   if(r.status===409&&['save','toggle'].includes(action))error.conflict=true
+   throw error
+ }
  return r.json()
 }
 function trouble(e){
@@ -36,7 +51,7 @@ function trouble(e){
  }
 }
 async function panel(){
- const token=location.hash.slice(1);history.replaceState(null,'','/panel'+location.search);page('ВЕБ-ПАНЕЛЬ','Проверка доступа…')
+ const token=location.hash.slice(1);history.replaceState(null,'','/panel'+location.search);page('ВЕБ-ПАНЕЛЬ','Проверка доступа…');Desk.skeleton(main)
  if(token){await api('login',{token});await syncHeader()}
  dashboard(await api('state'))
 }
@@ -46,15 +61,43 @@ if(navToggle&&siteLinks){
    const open=navToggle.getAttribute('aria-expanded')!=='true'
    navToggle.setAttribute('aria-expanded',String(open));siteLinks.classList.toggle('is-open',open)
  }
+ const extra=$('#extra-links'),more=$('.more-nav'),trigger=more.querySelector('button')
+ function expanded(open){
+   extra.hidden=!open
+   trigger.setAttribute('aria-expanded',String(open))
+ }
+ trigger.onclick=()=>expanded(extra.hidden)
+ more.addEventListener('focusout',e=>{if(!more.contains(e.relatedTarget))expanded(false)})
+ document.addEventListener('DOMContentLoaded',()=>{
+   for(const a of extra.querySelectorAll('a'))a.insertAdjacentHTML('afterbegin',symbol(a.dataset.icon))
+ })
  function closeNavigation(){
+   expanded(false)
    navToggle.setAttribute('aria-expanded','false')
    siteLinks.classList.remove('is-open')
  }
- document.addEventListener('keydown',e=>{if(e.key==='Escape'&&siteLinks.classList.contains('is-open')){closeNavigation();navToggle.focus()}})
- siteLinks.addEventListener('click',closeNavigation)
- document.addEventListener('click',e=>{if(!navToggle.contains(e.target)&&!siteLinks.contains(e.target))closeNavigation()})
- for(const a of siteLinks.querySelectorAll('a'))if(a.getAttribute('href')===route){a.setAttribute('aria-current','page')}
+ document.addEventListener('keydown',e=>{
+   if(e.key!=='Escape')return
+   if(!extra.hidden){expanded(false);trigger.focus()}
+   else if(siteLinks.classList.contains('is-open')){closeNavigation();navToggle.focus()}
+ })
+ siteLinks.addEventListener('click',e=>{if(e.target.closest('a'))closeNavigation()})
+ document.addEventListener('click',e=>{
+   if(!more.contains(e.target))expanded(false)
+   if(!navToggle.contains(e.target)&&!siteLinks.contains(e.target))closeNavigation()
+ })
+ function currentLink(){
+   const current=route==='/'&&location.hash==='#plans'?'/#plans':route
+   for(const a of siteLinks.querySelectorAll('a')){
+     if(a.getAttribute('href')===current)a.setAttribute('aria-current','page')
+     else a.removeAttribute('aria-current')
+   }
+   more.classList.toggle('selected',!!extra.querySelector('[aria-current]'))
+ }
+ currentLink()
+ window.addEventListener('hashchange',currentLink)
 }
+const siteContent=api('home-content').catch(()=>({}))
 syncHeader()
 if(location.hostname==='127.0.0.1' && route!=='/demo'){
  const badge=el('span',document.querySelector('.brand'),' • проверка…')
@@ -82,6 +125,7 @@ else if(route==='/clan-profile')clanProfilePage().catch(trouble)
 else if(route==='/clan-top')clanTopPage().catch(trouble)
 else if(route==='/players')playerDirectory().catch(trouble)
 else if(route==='/rust-tools')rustTools()
+else if(route==='/spectator')spectatorPage()
 else if(route==='/clan-apply')clanApplyPage().catch(trouble)
 else if(route==='/apply-bot')applyBotPage().catch(trouble)
 else if(route==='/demo'){
@@ -99,12 +143,13 @@ else{
  el('h3',a,title);el('p',a,desc)
  })
  loadHomeNews()
- api('home-content').then(d=>{for(const [k,s] of Object.entries({headline:'.citadel-copy h2',intro:'.citadel-copy p',world:'.immersive-scene .scene-copy p:not(.eyebrow)',connect:'.clan-cta-content p:not(.eyebrow)'})){if(typeof d[k]==='string'&&$(s))$(s).textContent=d[k]}}).catch(()=>{})
+ siteContent.then(d=>{for(const [k,s] of Object.entries({headline:'.citadel-copy h2',intro:'.citadel-copy p',world:'.immersive-scene .scene-copy p:not(.eyebrow)',connect:'.clan-cta-content p:not(.eyebrow)'})){if(typeof d[k]==='string'&&$(s))$(s).textContent=d[k]}}).catch(()=>{})
 }
 
 async function loadHomeNews(){
  const list=$('#home-news')
  if(!list)return
+ list.replaceChildren();Desk.skeleton(list)
  try{
    const rows=await api('updates')
    list.replaceChildren()
@@ -198,6 +243,11 @@ async function clanTopPage(){
  for(const [k,title,values] of [['region','Регион',['','EU','RU/CIS','NA','SA','ASIA','OCE','OTHER']],['server_type','Тип сервера',['','Vanilla','x2','x3','x5+','Modded','Other']]]){const f=el('select',el('label',controls,title));for(const v of values)f.add(new Option(v||'Все',v));extra[k]=f}
  for(const [k,title,max] of [['age','Ваш возраст',120],['hours','Ваши часы Rust',1000000],['online','В голосе от',1000000]]){const f=el('input',el('label',controls,title));f.type='number';f.min=0;f.max=max;f.step=1;f.placeholder='Любое';extra[k]=f}
  const favorite=el('input',el('label',controls,'Избранное на этом устройстве','check'));favorite.type='checkbox'
+ const reset=networkButton(controls,'Сбросить фильтры',async()=>{
+   search.value='';open.checked=favorite.checked=false;sort.value='voice'
+   for(const f of Object.values(extra))f.value=''
+   offset=0;clearTimeout(timer);await draw()
+ })
  const list=el('div',main,'','clan-grid'),status=el('p',main,'','state06');status.setAttribute('role','status')
  const pagination=el('div',main,'','actions'),prev=el('button',pagination,'← Назад'),next=el('button',pagination,'Далее →')
  prev.disabled=next.disabled=true
@@ -212,7 +262,8 @@ async function clanTopPage(){
      if(current!==generation)return
      const clans=rows.slice(0,size);prev.disabled=offset===0;next.disabled=rows.length<=size
      list.replaceChildren();for(const c of clans)clanCard(list,c)
-     status.textContent=clans.length?'Показаны '+(offset+1)+'–'+(offset+clans.length):'Подходящих кланов нет. Публичные карточки появляются после публикации владельцем.'
+     const filtered=Boolean(search.value.trim()||open.checked||favorite.checked||Object.values(extra).some(f=>f.value))
+     status.textContent=clans.length?'Показаны '+(offset+1)+'–'+(offset+clans.length):filtered?'По выбранным фильтрам кланов нет.':'Публичных карточек пока нет. Владелец может опубликовать карточку в панели управления.'
    }catch(e){if(current===generation){status.textContent='Не удалось загрузить каталог. ';networkButton(status,'Повторить',draw)}}
  }
  search.oninput=()=>{generation++;offset=0;clearTimeout(timer);timer=setTimeout(draw,250)}
@@ -230,6 +281,7 @@ async function clanProfilePage(){
  if(!c.gid){page('ПРОФИЛЬ КЛАНА','Клан не найден');return}
  page('BUNKER / КЛАН',c.name);el('a',main,'← Топ кланов','button').href='/clan-top'
  const container=el('div',main,'','clan-detail');clanCard(container,c,true)
+ if(c.report_revision)reportPublication(main,{kind:'clan',target:gid,revision:c.report_revision})
  const timer=setInterval(async()=>{try{const next=await api('clan-profile',{op:'get',gid});if(next.gid){container.replaceChildren();clanCard(container,next,true)}}catch(e){if(e.message==='403'){clearInterval(timer);container.replaceChildren();el('p',container,'Карточка больше не опубликована.')}}},30000)
  window.addEventListener('pagehide',()=>clearInterval(timer),{once:true})
 }
@@ -240,20 +292,39 @@ async function clanApplyPage(){
  if(!c.gid){page('ЗАЯВКА В КЛАН','Клан не найден');return}
  page('ЗАЯВКА В КЛАН',c.name)
  el('p',main,c.description||'')
- if(c.min_age!=null||c.min_hours!=null)el('p',main,[c.min_age!=null?'Возраст '+c.min_age+'+':null,c.min_hours!=null?'От '+c.min_hours+' часов в Rust':null].filter(Boolean).join(' · '))
  if(c.requirements)el('p',main,'Требования: '+c.requirements)
  if(!c.recruiting||!c.available){el('p',main,'Приём заявок закрыт или временно недоступен.');return}
  const me=await api('me')
  if(!me.oauth){el('a',main,'Войти через Discord','button primary').href='/oauth/start';return}
+ const data=await api('clan-apply',{op:'form',clan_gid:gid})
  const form=el('form',main,'','card application-form')
- const message=el('textarea',el('label',form,'Сообщение для лидера клана: ник, возраст, часы в Rust и немного о себе'))
- message.maxLength=500;message.required=true
+ el('h3',form,'Анкета кандидата')
+ if(data.already_member||data.pending||data.cooldown_until*1000>Date.now()){
+   el('strong',form,data.already_member?'Вы уже в составе клана':data.pending?'Ваша заявка уже на рассмотрении':'Повторная подача пока недоступна')
+   el('p',form,data.already_member?'Новая анкета не требуется.':data.pending?'Дождитесь решения штаба.':'Вы сможете отправить новую анкету '+new Date(data.cooldown_until*1000).toLocaleString('ru')+'.')
+   el('a',form,'Карточка клана','button').href='/clan-profile?gid='+gid
+   return
+ }
+ const criteria=el('div',form,'','application-criteria')
+ for(const rule of [data.enforce_age?'Возраст '+data.min_age+'+':'Возраст указывается в анкете','От '+data.min_hours+' ч Rust',data.blockvac?'Steam без VAC и игровых банов':'Часы или Steam',data.cooldown?'Кулдаун после отказа: '+data.cooldown+' ч':null].filter(Boolean))el('span',criteria,rule)
+ const grid=el('div',form,'','setting-grid')
+ const nick=inputField(grid,'Игровой ник','text',80,true);nick.autocomplete='nickname'
+ const age=inputField(grid,'Возраст','number',3,true);Object.assign(age,{min:Math.max(13,data.enforce_age?data.min_age:13),max:99,step:1})
+ const steam=inputField(form,data.blockvac?'Ссылка на Steam / SteamID64':'Часы в Rust или ссылка на Steam','text',200,true)
+ steam.placeholder=data.blockvac?'https://steamcommunity.com/id/…':'1200 или https://steamcommunity.com/id/…'
+ el('small',form,data.blockvac?'Проверим часы и блокировки Steam.':'При вводе числа часы проверит штаб; ссылка позволяет проверить их через Steam API.')
+ const answers=data.questions.map(q=>{
+   const f=inputField(form,q.title+(q.required?' *':''),q.kind==='long'?'textarea':q.kind==='url'?'url':'text',500,q.required)
+   if(q.kind==='number'){f.inputMode='numeric';f.pattern='[0-9]+'}
+   return f
+ })
  const send=el('button',form,'Отправить заявку','primary'),status=el('p',form)
  form.onsubmit=async e=>{
-   e.preventDefault();if(!message.value.trim()){status.textContent='Напишите сообщение.';return}
+   e.preventDefault();if(send.disabled||!Desk.valid(form))return
    send.disabled=true
-   try{await api('clan-apply',{clan_gid:gid,message:message.value.trim()});page('ЗАЯВКА В КЛАН','Заявка отправлена');el('a',main,'Топ кланов','button').href='/clan-top'}
-   catch(e){status.textContent=e.message}
+   status.textContent=''
+   try{const receipt=await api('clan-apply',{op:'submit',clan_gid:gid,revision:data.revision,nick:nick.value.trim(),age:Number(age.value),steam_or_hours:steam.value.trim(),answers:answers.map(f=>f.value.trim())});page('ЗАЯВКА В КЛАН','Заявка отправлена');el('p',main,'Заявка №'+receipt.id+' передана штабу клана.');el('a',main,'Топ кланов','button').href='/clan-top'}
+   catch(e){status.textContent=Desk.message(e);status.setAttribute('role','alert')}
    finally{send.disabled=false}
  }
 }

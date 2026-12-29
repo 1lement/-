@@ -63,7 +63,7 @@ async def run():
         await layout.setup(g,db,selected={'events'})
         assert s['channels']['мейн'] != main.id
         assert s['cats']['УВЕДОМЛЕНИЯ']==category.id
-        assert set(s['channels'])=={'мейн','сборы'}
+        assert set(s['channels'])=={'мейн','сборы','База','Рейд'}
         assert not any(x[0]=='role' for x in creations)
         n=len(creations)
         await layout.setup(g,db,selected={'events'})

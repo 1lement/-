@@ -8,11 +8,15 @@ from core.preflight import validate, snapshot, retire
 def main():
     os.chdir(Path(__file__).resolve().parent)
     Path("data").mkdir(exist_ok=True)
-    if os.name == "nt":
-        import msvcrt
+    from core.process_lock import exclusive
+    with exclusive("data/supervisor.lock"):
+        return supervise()
 
-        lock = open("data/supervisor.lock", "a+b")
-        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+
+def supervise():
+    if not os.getenv("DISCORD_TOKEN","").strip() and not Path("data/token.txt").is_file() and (not sys.stdin or not sys.stdin.isatty()):
+        print("Задайте DISCORD_TOKEN перед запуском без терминала.")
+        return 2
     validate(require_owner=False)
     retire()
     marker = Path("data/pulse")
@@ -48,7 +52,7 @@ def main():
         Path("data/restarted").write_text(reason, encoding="utf8")
         recent = [t for t in recent if time.time() - t < 600] + [time.time()]
         if len(recent) >= 3:
-            print("Три сбоя за 10 минут. Проверьте crash.log и запустите CHECK.bat.")
+            print("Три сбоя за 10 минут. Проверьте data/crash.log. На ПК запустите DIAGNOSTICS.bat.")
             return 1
         time.sleep(5)
 

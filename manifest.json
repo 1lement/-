@@ -16,6 +16,9 @@
     "events": {
       "enabled": true
     },
+    "wipe_center": {
+      "enabled": true
+    },
     "music": {
       "enabled": true
     },
@@ -49,11 +52,11 @@
   },
   "commands": {
     "wipe_plan": {
-      "module": "events",
+      "module": "wipe_center",
       "access": "MEMBER"
     },
     "wipe_ready": {
-      "module": "events",
+      "module": "wipe_center",
       "access": "MEMBER"
     },
     "guide": {

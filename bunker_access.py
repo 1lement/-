@@ -11,14 +11,36 @@ def db():
     global DB
     if DB is None:
         Path("data").mkdir(exist_ok=True)
-        conn=sqlite3.connect("data/bunker-access.db",isolation_level=None)
+        conn=sqlite3.connect("data/bunker-access.db",isolation_level=None,timeout=5.0)
+        conn.execute("PRAGMA busy_timeout=5000")
         conn.row_factory=sqlite3.Row
         conn.executescript("""
         CREATE TABLE IF NOT EXISTS grants(gid TEXT PRIMARY KEY,name TEXT,status TEXT,expires INT,reason TEXT,applicant TEXT,details TEXT,updated INT);
         CREATE TABLE IF NOT EXISTS prefs(key TEXT PRIMARY KEY,value TEXT);
+        CREATE TABLE IF NOT EXISTS license_history(
+            id INTEGER PRIMARY KEY, gid TEXT NOT NULL, ts INTEGER NOT NULL,
+            actor TEXT NOT NULL, event TEXT NOT NULL, reason TEXT,
+            previous TEXT NOT NULL, current TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS license_by_guild ON license_history(gid,id);
         CREATE TABLE IF NOT EXISTS browsers(key TEXT PRIMARY KEY,uid TEXT,expiry INT,profile TEXT);
         CREATE TABLE IF NOT EXISTS usage(day TEXT PRIMARY KEY,commands INT);
         CREATE TABLE IF NOT EXISTS letters(uid TEXT,sender TEXT,ts INT,body TEXT);
+        CREATE TABLE IF NOT EXISTS network_players(uid TEXT PRIMARY KEY,name TEXT NOT NULL,
+            region TEXT NOT NULL,playstyle TEXT NOT NULL,hours INTEGER NOT NULL,
+            bio TEXT NOT NULL,contact TEXT NOT NULL,updated INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS directory_views(ref TEXT,viewer TEXT,ts INTEGER,PRIMARY KEY(ref,viewer));
+        CREATE TABLE IF NOT EXISTS directory_reports(id INTEGER PRIMARY KEY,kind TEXT,target TEXT,
+            revision TEXT,reporter TEXT,reason TEXT,snapshot TEXT,created INTEGER,
+            decision TEXT,moderator TEXT,closed INTEGER,UNIQUE(kind,revision,reporter));
+        CREATE INDEX IF NOT EXISTS report_sender ON directory_reports(reporter,created);
+        CREATE TABLE IF NOT EXISTS ad_activity(uid TEXT,ts INTEGER);
+        CREATE INDEX IF NOT EXISTS ad_activity_time ON ad_activity(ts);
+        CREATE INDEX IF NOT EXISTS report_queue ON directory_reports(decision,id);
+        CREATE TABLE IF NOT EXISTS web_tickets(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT NOT NULL,subject TEXT NOT NULL,
+            category TEXT,priority TEXT,updated INTEGER,closed INTEGER DEFAULT 0,closed_by TEXT);
+        CREATE INDEX IF NOT EXISTS web_tickets_owner ON web_tickets(uid,closed,updated);
+        CREATE INDEX IF NOT EXISTS web_tickets_queue ON web_tickets(closed,updated);
         CREATE TABLE IF NOT EXISTS planned(id INTEGER PRIMARY KEY,due INT,title TEXT,body TEXT);
         CREATE TABLE IF NOT EXISTS audit(ts INT,event TEXT);
         CREATE TABLE IF NOT EXISTS applications(
@@ -30,6 +52,10 @@ def db():
             created INT, updated INT
         );
         CREATE TABLE IF NOT EXISTS request_attempts(uid TEXT, ts INT);
+        CREATE TABLE IF NOT EXISTS application_archive(
+            id INTEGER PRIMARY KEY, gid TEXT NOT NULL, snapshot TEXT NOT NULL,
+            decided INT, actor TEXT, reason TEXT);
+        CREATE INDEX IF NOT EXISTS archive_by_server ON application_archive(gid,decided);
         CREATE INDEX IF NOT EXISTS request_attempts_uid ON request_attempts(uid,ts);
         CREATE TABLE IF NOT EXISTS clan_profiles(
             gid TEXT PRIMARY KEY,
@@ -89,6 +115,8 @@ def db():
                     "server_type": "TEXT NOT NULL DEFAULT ''",
                     "achievements": "TEXT NOT NULL DEFAULT ''",
                 },
+                "letters": {"ticket":"INTEGER"},
+                "network_players":{"ref":"TEXT","profession":"TEXT NOT NULL DEFAULT ''","revision":"TEXT"},
                 "applications": {
                     "requested_plan": "TEXT NOT NULL DEFAULT 'Basic'",
                     "invite_link": "TEXT NOT NULL DEFAULT ''",
@@ -109,6 +137,16 @@ def db():
                     if column not in existing:
                         conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
             conn.execute("CREATE INDEX IF NOT EXISTS applications_delivery ON applications(status,dm_next_retry)")
+            conn.execute("UPDATE network_players SET ref=lower(hex(randomblob(16))),revision=lower(hex(randomblob(16))) WHERE ref IS NULL")
+            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS player_ref ON network_players(ref)")
+            conn.execute("""CREATE TRIGGER IF NOT EXISTS clear_player_views AFTER DELETE ON network_players
+                            BEGIN DELETE FROM directory_views WHERE ref=OLD.ref; END""")
+            conn.execute("CREATE INDEX IF NOT EXISTS ticket_messages ON letters(ticket,ts)")
+            conn.execute("CREATE INDEX IF NOT EXISTS ticket_sender ON letters(sender,ts)")
+            for uid,ts in conn.execute("SELECT uid,max(ts) FROM letters WHERE ticket IS NULL GROUP BY uid").fetchall():
+                tid=conn.execute("""INSERT INTO web_tickets(uid,subject,category,priority,updated)
+                    VALUES(?,'Прежняя переписка','Помощь','Обычный',?)""",(uid,ts)).lastrowid
+                conn.execute("UPDATE letters SET ticket=? WHERE uid=? AND ticket IS NULL",(tid,uid))
             conn.execute("CREATE INDEX IF NOT EXISTS clan_applications_lookup ON clan_applications(clan_gid,applicant_uid,status)")
             conn.execute("CREATE INDEX IF NOT EXISTS clan_public_voice ON clan_profiles(is_public,voice_hours DESC,gid)")
             conn.execute("CREATE INDEX IF NOT EXISTS clan_public_name ON clan_profiles(is_public,name COLLATE NOCASE,gid)")
@@ -132,9 +170,9 @@ HOME_DEFAULTS={"headline":"Управляй кланом в Discord",
 def home_content():
     try:
         value=json.loads(pref('home_content') or '{}')
-        return {k:value.get(k,default) for k,default in HOME_DEFAULTS.items()}
+        return dict({k:value.get(k,default) for k,default in HOME_DEFAULTS.items()},winter=value.get('winter',True) is True)
     except (ValueError,TypeError,AttributeError):
-        return HOME_DEFAULTS.copy()
+        return dict(HOME_DEFAULTS,winter=True)
 
 def log(text):
     db().execute("INSERT INTO audit VALUES(?,?)",(int(time.time()),text))
@@ -173,15 +211,27 @@ def activate_basic(guild):
         conn.execute("INSERT INTO grants VALUES(?,?,'active',0,'','','',?)",
                      (gid, guild.name, int(time.time())))
         set_plan(gid, {"plan": "Basic"})
+        record_license(gid,"basic",{},actor="system")
     return True
+
+
+def archive_requests(conn,gid,status,actor,reason,when):
+    rows=conn.execute("SELECT * FROM applications WHERE gid=? AND status=?",(gid,status)).fetchall()
+    for row in rows:
+        conn.execute("INSERT INTO application_archive VALUES(?,?,?,?,?,?)",
+                     (row["id"],gid,json.dumps(dict(row),ensure_ascii=False),when or row["updated"],actor,reason))
+        conn.execute("DELETE FROM applications WHERE id=?",(row["id"],))
 
 
 def initialize(host):
     db().execute("DELETE FROM browsers WHERE expiry<=?",(time.time(),))
-    db().execute("""DELETE FROM grants WHERE status='rejected'
-        AND EXISTS(SELECT 1 FROM applications a WHERE a.gid=grants.gid AND a.status='rejected')
-        AND NOT EXISTS(SELECT 1 FROM applications a WHERE a.gid=grants.gid AND a.status='active')""")
-    db().execute("DELETE FROM applications WHERE status='rejected'")
+    with db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        for gid, in conn.execute("SELECT DISTINCT gid FROM applications WHERE status='rejected'").fetchall():
+            old=grant(gid)
+            archive_requests(conn,gid,"rejected",None,old.get("reason") if old["status"]=="rejected" else None,None)
+            conn.execute("""DELETE FROM grants WHERE gid=? AND status='rejected'
+                AND NOT EXISTS(SELECT 1 FROM applications WHERE gid=? AND status='active')""",(gid,gid))
     marker=Path("data/.bunker-access-initialized")
     if not pref("initialized"):
         migrated=marker.exists() or bool(list(Path("data/backups/panel").glob("*.db")))
@@ -323,6 +373,9 @@ async def apply(host,uid,account,data,domain):
     requested_plan=data.get('plan','Basic')
     check(requested_plan in ('Basic','Pro'), 'plan: Выберите BUNKER Basic или Pro.')
     check(grant(gid)["status"] in ("none","rejected","expired"),"gid: Заявка или доступ уже существует.")
+    last=db().execute("SELECT MAX(decided) FROM application_archive WHERE gid=?",(gid,)).fetchone()[0]
+    wait=(last or 0)+3600-int(time.time())
+    check(wait<=0,f"gid: Повторная заявка через {(wait+59)//60} мин. Бесплатная установка BASIC доступна отдельно.")
     db().execute("DELETE FROM request_attempts WHERE ts<=?",(int(time.time())-3600,))
     check(db().execute("SELECT count(*) FROM request_attempts WHERE uid=?",(str(uid),)).fetchone()[0]<5,"Повторите через час.")
     comment=value("comment",300)
@@ -446,6 +499,64 @@ async def send_install_link(host,gid):
         log("Инвайт BUNKER · "+gid+" · "+error)
         return False
 
+def mark_connections(guilds):
+    now=str(int(time.time()))
+    with db() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        conn.executemany('INSERT OR REPLACE INTO prefs(key,value) VALUES(?,?)',
+                         [('connected:'+str(g.id),now) for g in guilds if not getattr(g,'unavailable',False)])
+
+
+def license_state(gid):
+    item=grant(gid)
+    tier=plan(gid)
+    return dict(status=item['status'],expires=item['expires'],tier=tier['name'],
+                pro_until=tier.get('pro_until',0),disabled=tier['disabled'],
+                deny=tier.get('deny',[]),allow=tier.get('allow',[]))
+
+
+def audit_expiry(gid):
+    """Derive elapsed deadlines once from the last recorded state."""
+    row=db().execute("SELECT current FROM license_history WHERE gid=? ORDER BY id DESC LIMIT 1",(str(gid),)).fetchone()
+    if not row:
+        return
+    state=json.loads(row[0])
+    deadlines=[(state.get('pro_until') or 0,'pro_end'),(state.get('expires') or 0,'license_end')]
+    for deadline,event in sorted(deadlines):
+        if not deadline or deadline>time.time():
+            continue
+        prior=state.copy()
+        if event=='pro_end' and state['tier']=='Pro':
+            state.update(tier='Basic',allow=[],disabled=sorted(set(plan_templates()['Basic'])|set(state['deny'])))
+        elif event=='license_end' and state['status']=='active':
+            state.update(status='expired')
+        else:
+            continue
+        db().execute('INSERT INTO license_history(gid,ts,actor,event,previous,current) VALUES(?,?,?,?,?,?)',
+                     (str(gid),deadline,'system',event,json.dumps(prior),json.dumps(state)))
+
+
+def record_license(gid,event,previous,reason='',actor=None):
+    audit_expiry(gid)
+    db().execute('''INSERT INTO license_history(gid,ts,actor,event,reason,previous,current)
+        VALUES(?,?,?,?,?,?,?)''',(str(gid),int(time.time()),actor or dev(),event,reason,
+                                    json.dumps(previous),json.dumps(license_state(gid))))
+
+
+def license_history(data):
+    gid=field(data,'gid',20)
+    before=data.get('before',2**63-1)
+    check(re.fullmatch('[0-9]{15,20}',gid) and type(before) is int and 0<before<2**63)
+    if 'before' not in data:
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            audit_expiry(gid)
+    rows=db().execute('SELECT * FROM license_history WHERE gid=? AND id<? ORDER BY id DESC LIMIT 21',
+                      (gid,before)).fetchall()
+    return dict(items=[dict(r,previous=json.loads(r['previous']),current=json.loads(r['current']))
+                       for r in rows[:20]],more=len(rows)>20)
+
+
 def decide(host,data):
     """Shared, version-checked decision for the developer page and Discord DM."""
     gid=field(data,"gid",20)
@@ -463,30 +574,41 @@ def decide(host,data):
     conn=db()
     with conn:
         conn.execute("BEGIN IMMEDIATE")
+        check(grant(gid)==item,"Заявка изменилась. Обновите страницу.")
+        previous=license_state(gid)
+        resume=data.get('resume',False)
+        check(type(resume) is bool)
+        if resume:
+            check(item['status']=='paused' and status=='active' and not days and 'plan' not in data,
+                  'Возобновить можно только приостановленный доступ.')
+            check(not item['expires'] or item['expires']>now,'Срок истёк. Продлите лицензию.')
+            expiry=item['expires']
         if status=="active":
             selected=data.get("plan",plan(gid)["name"])
+            if item['status'] in ('none','pending') and 'plan' not in data:
+                selected='Basic'
             check(selected!="Trial" or 1<=days<=30,"Trial — от 1 до 30 дней.")
             check(selected!="Lifetime" or days==0,"Lifetime требует 0 дней.")
-            if "plan" in data or not pref('plan:'+gid) and item['status'] in ('pending','none','rejected'):
+            if "plan" in data or item['status'] in ('pending','none'):
                 set_plan(gid,dict(data,plan=selected))
             if days:
                 expiry=max(now,item.get("expires",0) or 0)+days*86400
         elif status=="paused":
             expiry=item.get("expires",0) or 0
         if status=="rejected" and item["status"]=="pending":
-            # Rejected applications are cleared, not retained as permanent server grants.
-            conn.execute("DELETE FROM applications WHERE gid=? AND status IN ('pending','rejected')",(gid,))
-            conn.execute("DELETE FROM grants WHERE gid=?",(gid,))
-            conn.execute("DELETE FROM prefs WHERE key=?",("plan:"+gid,))
+            archive_requests(conn,gid,"pending",dev(),reason,now)
+            conn.execute("DELETE FROM grants WHERE gid=? AND status='pending'",(gid,))
         else:
             conn.execute("INSERT OR REPLACE INTO grants VALUES(?,?,?,?,?,?,?,?)",
                          (gid,name,status,expiry,reason,item.get("applicant",""),item.get("details",""),max(now,item.get("updated",0)+1)))
             conn.execute("UPDATE applications SET status=?,updated=? WHERE gid=? AND status='pending'",(status,now,gid))
             if status=="active" and item["status"]=="pending":
                 conn.execute("UPDATE applications SET install_url=? WHERE gid=? AND status='active'",(installation_url(host,gid),gid))
+            record_license(gid,'resume' if resume else status,previous,reason)
     if int(gid) in host.apps:
         host.apps[int(gid)].access8.blocked=set(plan(gid)["disabled"])
-    log("Доступ · "+gid+" · "+status)
+    if not (status=="rejected" and item["status"]=="pending"):
+        log("Доступ · "+gid+" · "+status)
     return grant(gid)
 
 def dm_decide(host,uid,gid,preset,message_id=None):
@@ -508,6 +630,8 @@ def dm_decide(host,uid,gid,preset,message_id=None):
 
 def admin(host,data,sessions,accounts):
     op=data.get("op","list")
+    if op=='license_history':
+        return license_history(data)
     if op=="decide":
         decide(host,data)
     elif op=="plan":
@@ -517,8 +641,14 @@ def admin(host,data,sessions,accounts):
         check(item.get("updated")==data.get("updated"),"Данные изменились. Обновите страницу.")
         with db() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            check(item.get('updated') is not None and grant(gid)==item and item['status']!='pending',
+                  'Сначала выдайте лицензию или обновите страницу.')
+            previous=license_state(gid)
+            if 'base_tier' in data:
+                check(data['base_tier']==previous['tier'],'Тариф изменился. Обновите страницу.')
             set_plan(gid,data)
             conn.execute("UPDATE grants SET updated=? WHERE gid=?",(max(int(time.time()),item.get("updated",0)+1),gid))
+            record_license(gid,'plan',previous,field(data,'reason',200))
         if int(gid) in host.apps:
             host.apps[int(gid)].access8.blocked=set(plan(gid)["disabled"])
         log("Тариф · "+gid+" · "+plan(gid)["name"])
@@ -573,8 +703,11 @@ def admin(host,data,sessions,accounts):
     elif op=="home_content":
         values={k:field(data,k,120 if k=='headline' else 500) for k in HOME_DEFAULTS}
         check(all(values.values()),"Заполните все поля главной страницы.")
+        winter=data.get("winter",home_content()["winter"])
+        check(type(winter) is bool,"Выберите режим оформления.")
+        values["winter"]=winter
         db().execute("INSERT OR REPLACE INTO prefs VALUES('home_content',?)",(json.dumps(values,ensure_ascii=False),))
-        log("Обновлены тексты главной страницы")
+        log("Обновлены тексты и оформление сайта")
     elif op=="plan_template":
         name=field(data,'plan',20)
         check(name in ('Basic','Pro'),"Неизвестный тариф.")
@@ -597,9 +730,17 @@ def admin(host,data,sessions,accounts):
         item=grant(row[0])
         records[row[0]]=item
     for g in host.guilds:
-        records.setdefault(str(g.id),dict(gid=str(g.id),name=g.name,status="none",expires=0))
+        item=records.setdefault(str(g.id),dict(gid=str(g.id),status="none",expires=0))
+        item.update(name=g.name,connected=True,online=not getattr(g,"unavailable",False),
+                    owner=str(getattr(g,"owner_id","") or ""))
+        permissions=getattr(getattr(g,"me",None),"guild_permissions",None)
+        if permissions:
+            item["permissions"]=[name for name,value in permissions if value]
     for item in records.values():
         item["plan"]=plan(item["gid"])
+        item["connected_at"]=int(pref("connected:"+item["gid"]) or 0)
+        item["issued_at"]=db().execute("""SELECT min(ts) FROM license_history
+            WHERE gid=? AND event IN ('basic','active')""",(item["gid"],)).fetchone()[0]
         item["delivered"]=getattr(host.apps.get(int(item["gid"])),"s",{}).get("release_cursor")
         row=db().execute("SELECT id,dm_message_id,dm_attempts,dm_error,dm_next_retry,requested_plan FROM applications WHERE gid=? AND status='pending' ORDER BY id DESC LIMIT 1",(item['gid'],)).fetchone()
         if row:
@@ -627,21 +768,32 @@ def admin(host,data,sessions,accounts):
         browsers=[list(row) for row in db().execute("SELECT uid,count(*) FROM browsers WHERE expiry>? GROUP BY uid",(time.time(),))],
         servers=len(host.guilds),loaded=len(host.apps))
 
+def refresh_expired(app,gid):
+    tier=plan(gid)
+    if tier.get('pro_expired'):
+        app.access8.blocked=set(tier['disabled'])
+
+
 def plan(gid):
     raw=pref('plan:'+str(gid))
     if raw:
         stored=json.loads(raw)
         # Preserve existing entitlements, including old custom module overrides.
         stored['name']='Basic' if stored.get('name')=='Basic' else 'Pro'
+        if 'deny' not in stored:
+            base=set(plan_templates()[stored['name']])
+            actual=set(stored.get('disabled',[]))
+            stored.update(deny=sorted(actual-base),allow=sorted(base-actual),legacy=True)
         until=stored.get('pro_until',0)
         if stored['name']=='Pro' and until and until<=time.time():
-            return dict(name='Basic',disabled=plan_templates()['Basic'],pro_until=until,pro_expired=True)
+            return dict(name='Basic',disabled=sorted(set(plan_templates()['Basic'])|set(stored['deny'])),
+                        deny=stored['deny'],allow=[],pro_until=until,pro_expired=True)
         return stored
     if grant(gid)['status'] in ('active','expired','paused'):
-        return dict(name='Pro',disabled=[])
+        return dict(name='Pro',disabled=[],legacy=True)
     return dict(name='Basic',disabled=plan_templates()['Basic'])
 
-PLAN_MODULES=("music","core","cups","events","tickets","guests","voice","welcome","heal9","automation")
+PLAN_MODULES=("music","core","cups","events","wipe_center","tickets","guests","voice","welcome","heal9","automation")
 
 def plan_templates():
     defaults={'Basic':['music','core','cups','automation'],'Pro':[]}
@@ -666,6 +818,16 @@ def set_plan(gid,data):
     disabled=list(dict.fromkeys(disabled+extra))
     check(isinstance(disabled,list) and all(v in PLAN_MODULES for v in disabled))
     result=dict(name=name,disabled=disabled)
+    base=set(plan_templates()[name])
+    if 'deny' in data or 'allow' in data:
+        deny,allow=data.get('deny',[]),data.get('allow',[])
+        check(all(isinstance(group,list) and all(k in PLAN_MODULES for k in group) for group in (deny,allow)))
+        check(not set(deny).intersection(allow),'Противоречивые правила модуля.')
+        result.update(deny=sorted(set(deny)),allow=sorted(set(allow)),
+                      disabled=sorted((base|set(deny))-set(allow)))
+    else:
+        result.update(deny=sorted(set(disabled)-base if data.get('override') else set(extra)),
+                      allow=sorted(base-set(disabled)))
     if name=='Pro':
         previous=plan(gid)
         until=previous.get('pro_until',0) if previous['name']=='Pro' else 0
@@ -678,29 +840,66 @@ def set_plan(gid,data):
 
 async def inbox(host,uid,data,domain):
     admin_user=str(uid)==dev()
-    target=str(uid)
-    if admin_user and data.get("target"):
-        target=field(data,"target",20)
-        check(target.isdecimal())
-    if data.get("body"):
-        body=field(data,"body",900)
-        check(body)
-        now=int(time.time())
-        last=db().execute("SELECT max(ts) FROM letters WHERE sender=?",(str(uid),)).fetchone()[0]
-        check(not last or now-last>=10,"Подождите 10 секунд.")
-        if admin_user and target!=str(uid):
-            check(db().execute("SELECT 1 FROM letters WHERE uid=?",(target,)).fetchone(),"Обращение не найдено.")
-        db().execute("INSERT INTO letters VALUES(?,?,?,?)",(target,str(uid),now,body))
+    conn=db()
+    op=data.get('op','list')
+    check(op in ('list','read','create','reply','close','reopen'))
+    tid=data.get('ticket')
+    offset=data.get('offset',0)
+    check(type(offset) is int and 0<=offset<=1000000)
+    queue=data.get('queue','' if admin_user else 'active')
+    check(queue in ('','active','closed'))
+    actor=str(uid)
+    now=int(time.time())
+    with conn:
+        if op not in ('list','read'):
+            conn.execute('BEGIN IMMEDIATE')
+        if op not in ('list','create'):
+            check(type(tid) is int and 0<tid<2**63)
+            ticket=conn.execute('SELECT * FROM web_tickets WHERE id=?',(tid,)).fetchone()
+            if not ticket or not admin_user and ticket['uid']!=actor:
+                raise web.HTTPForbidden()
+            target=ticket['uid']
+            if op in ('close','reopen'):
+                check(op=='close' or admin_user,'Только разработчик может открыть обращение повторно.')
+                check(bool(ticket['closed'])==(op=='reopen'),'Статус изменился. Обновите список.')
+                conn.execute('UPDATE web_tickets SET closed=?,closed_by=?,updated=? WHERE id=?',
+                             (now if op=='close' else 0,actor if op=='close' else None,now,tid))
+            if op=='reply':
+                check(not ticket['closed'],'Обращение уже закрыто.')
+        if op in ('create','reply'):
+            body=field(data,'body',900)
+            check(body,'Введите сообщение.')
+            last=conn.execute("SELECT max(ts) FROM letters WHERE sender=?",(actor,)).fetchone()[0]
+            check(admin_user or not last or now-last>=10,"Подождите 10 секунд.")
+            if op=='create':
+                check(not admin_user,'Выберите обращение пользователя.')
+                target=actor
+                subject=field(data,'subject',100)
+                category=field(data,'category',30)
+                priority=field(data,'priority',20)
+                check(subject and category in ('Помощь','Ошибка','Установка','Доступ','Steam') and priority in ('Обычный','Высокий','Низкий'),'Проверьте название, тему и приоритет.')
+                tid=conn.execute('INSERT INTO web_tickets(uid,subject,category,priority,updated) VALUES(?,?,?,?,?)',
+                                 (actor,subject,category,priority,now)).lastrowid
+            conn.execute("INSERT INTO letters(uid,sender,ts,body,ticket) VALUES(?,?,?,?,?)",(target,actor,now,body,tid))
+            conn.execute("UPDATE web_tickets SET updated=? WHERE id=?",(now,tid))
+    if op in ('create','reply'):
         receiver=target if admin_user else dev()
         if receiver and receiver!=str(uid):
             try:
                 import discord
                 user=host.get_user(int(receiver)) or await asyncio.wait_for(host.fetch_user(int(receiver)),5)
-                await asyncio.wait_for(user.send("BUNKER • Новое сообщение поддержки https://"+domain+"/inbox",allowed_mentions=discord.AllowedMentions.none()),6)
+                await asyncio.wait_for(user.send(f"BUNKER • Обращение №{tid} https://{domain}/inbox?ticket={tid}",allowed_mentions=discord.AllowedMentions.none()),6)
             except Exception:
                 log("Поддержка · не удалось уведомить "+receiver)
-    threads=[str(r[0]) for r in db().execute("SELECT uid FROM letters GROUP BY uid ORDER BY max(ts) DESC LIMIT 200")] if admin_user else []
-    messages=[dict(row) for row in db().execute("SELECT * FROM letters WHERE uid=? ORDER BY rowid DESC LIMIT 80",(target,))]
+    scope,args=('1',()) if admin_user else ('uid=?',(actor,))
+    counts={k:conn.execute(f'SELECT count(*) FROM web_tickets WHERE {scope} AND (closed>0)=?',(*args,k=='closed')).fetchone()[0] for k in ('active','closed')}
+    tickets,messages,current=[],[],None
+    if op!='list':
+        current=dict(conn.execute('SELECT * FROM web_tickets WHERE id=?',(tid,)).fetchone())
+        queue='closed' if current['closed'] else 'active'
+        messages=[dict(row) for row in conn.execute('SELECT sender,ts,body FROM letters WHERE ticket=? ORDER BY rowid DESC LIMIT 81 OFFSET ?',(tid,offset))]
+    elif queue:
+        tickets=[dict(row) for row in conn.execute(f'SELECT * FROM web_tickets WHERE {scope} AND (closed>0)=? ORDER BY updated DESC,id DESC LIMIT 31 OFFSET ?',(*args,queue=='closed',offset))]
     alerts=[]
     for g in host.guilds:
         if g.id not in host.apps or not g.get_member(uid):
@@ -716,11 +915,12 @@ async def inbox(host,uid,data,domain):
         for e in s.get("events",{}).values():
             if not e["closed"] and str(uid) in e["invited"]:
                 alerts.append(g.name+" · "+e["type"]+" · "+time.strftime("%d.%m %H:%M МСК",time.gmtime(e["start"]+10800)))
-    for row in db().execute("SELECT name,status FROM grants WHERE applicant=?",(str(uid),)):
+    for row in db().execute("SELECT name,status FROM grants WHERE applicant=? AND status!='rejected'",(str(uid),)):
         alerts.append(row[0]+" · "+{"active":"Доступ выдан","paused":"Пауза","pending":"На рассмотрении","rejected":"Отклонено"}.get(row[1],"Обновлено"))
     import bunker_releases
     alerts+=[r["title"] for r in bunker_releases.history()[:3]]
-    return dict(threads=threads,target=target,messages=messages[::-1],alerts=alerts[:50],developer=admin_user)
+    return dict(tickets=tickets[:30],current=current,queue=queue,counts=counts,offset=offset,
+                more=len(tickets)>30 or len(messages)>80,messages=messages[:80][::-1],alerts=alerts[:50],developer=admin_user)
 
 def due(host):
     now=time.time()
@@ -789,29 +989,45 @@ def clan_member_count(guild):
 
 ROSTER_ROLES=(("Лидер",("Лидер",)),("Офицеры",("Офицер","Офицеры","Заместитель","Командир","Куратор","Модератор")),
               ("Рейд-лидеры",("Рейд-лидер","Рейд-лидеры","Рейд лидер")),
-              ("Основа",("Основа","Мейн")),("Рекруты",("Рекрут","Рекруты","Трайал")))
+              ("Основа",("Основа","Мейн","Мейн стак","Основа / Мейн стак")),("Рекруты",("Рекрут","Рекруты","Трайал")))
 _voice_samples={}
 
 def clan_telemetry(host,guild):
     members=[m for m in getattr(guild,"members",()) if not getattr(m,"bot",False)]
     app=getattr(host,"apps",{}).get(guild.id)
     settings=getattr(app,"s",{})
-    roles=settings.get("roles",{})
     roster={label:0 for label,_ in ROSTER_ROLES}
     roster["Без роли"]=0
     for member in members:
         ids={str(getattr(r,"id","")) for r in getattr(member,"roles",())}
         names={str(getattr(r,"name","")).casefold() for r in getattr(member,"roles",())}
         bucket="Без роли"
+        # Explicit bindings always outrank ambiguous Discord role names.
         for label,aliases in ROSTER_ROLES:
             if (label=="Лидер" and getattr(member,"id",None)==getattr(guild,"owner_id",None)) or any(
-                any(str(rid) in ids for rid in bunker_roles.ids(settings,alias)) or alias.casefold() in names for alias in aliases):
+                any(str(rid) in ids for rid in bunker_roles.ids(settings,alias)) for alias in aliases):
                 bucket=label
                 break
+        if bucket=="Без роли":
+            for label,aliases in ROSTER_ROLES:
+                if any(alias.casefold() in names for alias in aliases):
+                    bucket=label
+                    break
         roster[bucket]+=1
     presence=bool(getattr(getattr(host,"intents",None),"presences",False))
     online=sum(str(getattr(m,"status","offline")) in ("online","idle","dnd") for m in members) if presence else None
     return len(members),clan_voice_online(guild),online,roster
+
+def clan_publication(row):
+    fields=('gid','name','tag','description','requirements','invite_link','contact_discord',
+            'logo_url','banner_url','social_links','specialization','region','server_type',
+            'achievements','wipe_schedule','is_public','recruiting','min_age','min_hours','panel_note')
+    return {k:row.get(k) for k in fields}
+
+
+def clan_revision(row):
+    return hashlib.sha256(json.dumps(clan_publication(row)).encode()).hexdigest() if row else None
+
 
 def clan_profile_save(gid,uid,data,host=None):
     """Сохранить профиль клана и включить его в топ по выбору владельца."""
@@ -821,7 +1037,11 @@ def clan_profile_save(gid,uid,data,host=None):
     app=getattr(host,"apps",{}).get(int(gid)) if host else None
     configured=getattr(app,"s",{}).get("clan",{})
     name=field(data,"name",100) or configured.get("name") or (getattr(guild,"name","") if guild else (existing or {}).get("name",gid))
-    tag=field(data,"tag",20)
+    tag=field(data,"tag",20) if "tag" in data else (existing or {}).get("tag","")
+    if app and hasattr(app,"db"):
+        # Profile and recruitment panel share a name/tag. Store the same canonical values.
+        name=name[:60]
+        tag=tag[:12] or configured.get("tag") or "RUST"
     description=field(data,"description",900)
     invite=field(data,"invite",200)
     contact=field(data,"contact",100)
@@ -874,7 +1094,7 @@ def clan_profile_save(gid,uid,data,host=None):
         old_clan=app.s.get("clan",{}).copy()
         from bunker_config import clan_settings
         defaults=clan_settings(app.s,guild) if guild else old_clan
-        app.s["clan"]={**defaults,**old_clan,"name":name[:60],"tag":tag[:12] or old_clan.get("tag","RUST")}
+        app.s["clan"]={**defaults,**old_clan,"name":name,"tag":tag}
         app.s["rev8"]=app.s.get("rev8",0)+1
         if hasattr(app,"db"):
             app.db.save()
@@ -920,10 +1140,11 @@ def clan_sync_profile(host,gid,sample=True):
 def clan_top(limit=50,host=None,search="",recruiting=False,sort="voice",offset=0):
     return clan_top_active(host,limit,search,recruiting,sort,offset)
 
-async def clan_apply(host,clan_gid,applicant_uid,applicant_name,message):
+async def clan_apply(host,clan_gid,applicant_uid,applicant_name,message,*,validated=False):
     """Подача заявки в клан — создаёт запись и тикет на Discord-сервере клана."""
     check(isinstance(clan_gid,str) and re.fullmatch(r"[0-9]{15,20}",clan_gid),"Неверный ID клана.")
-    check(isinstance(message,str) and message.strip() and len(message)<=500,"Сообщение заявки до 500 символов.")
+    limit=3500 if validated else 500
+    check(isinstance(message,str) and message.strip() and len(message)<=limit,"Слишком длинная анкета.")
     profile=clan_profile_get(clan_gid)
     check(profile and profile.get("is_public"),"Клан не принимает заявки через топ.")
     check(profile.get("recruiting"),"Набор в клан закрыт.")
@@ -931,8 +1152,8 @@ async def clan_apply(host,clan_gid,applicant_uid,applicant_name,message):
     from bunker_installation import active
     installed=getattr(host,'apps',{}).get(int(clan_gid))
     check(not installed or active(installed.s,'clan'),'Модуль набора в этом клане не подключён.')
-    check(not db().execute("SELECT 1 FROM clan_applications WHERE clan_gid=? AND applicant_uid=? AND status='pending'",
-        (clan_gid,str(applicant_uid))).fetchone(),"У вас уже есть ожидающая заявка в этот клан.")
+    from bunker_recruitment import check_status
+    check_status(getattr(installed,"s",{}),clan_gid,applicant_uid)
     now=int(time.time())
     cur=db().execute("INSERT INTO clan_applications(clan_gid,applicant_uid,applicant_name,message,status,created,updated) VALUES(?,?,?,?,?,?,?)",(str(clan_gid),str(applicant_uid),str(applicant_name),str(message),'pending',now,now))
     app_id=cur.lastrowid
@@ -958,8 +1179,8 @@ async def clan_apply(host,clan_gid,applicant_uid,applicant_name,message):
                             g.me:d.PermissionOverwrite(view_channel=True,send_messages=True)}
                 if g.owner:
                     overwrites[g.owner]=d.PermissionOverwrite(view_channel=True,send_messages=True)
-                for key in ("Лидер","Офицер","Рейд-лидер"):
-                    role=g.get_role(app.s.get("roles",{}).get(key,0))
+                for role_id in bunker_roles.union(app.s,("Лидер","Тех. администратор","Офицер","Рейд-лидер")):
+                    role=g.get_role(role_id)
                     if role and role!=g.default_role:
                         overwrites[role]=d.PermissionOverwrite(view_channel=True,send_messages=True)
                 chan=await g.create_text_channel(
@@ -978,16 +1199,20 @@ async def clan_apply(host,clan_gid,applicant_uid,applicant_name,message):
         log("Не удалось создать тикет заявки в клан на Discord · "+str(app_id))
     return {"ok":True,"id":app_id}
 
-def clan_applications_list(clan_gid,uid,host=None):
+def clan_applications_list(clan_gid,uid,host=None,archive=None):
     check(isinstance(clan_gid,str) and re.fullmatch(r"[0-9]{15,20}",clan_gid),"Неверный ID клана.")
     is_dev=(str(uid)==dev())
     guild=host.get_guild(int(clan_gid)) if host else None
     is_owner=bool(guild and bunker_roles.manages(host,guild,int(uid)) and allowed(guild.id))
-    if is_dev or is_owner:
-        rows=db().execute("SELECT * FROM clan_applications WHERE clan_gid=? ORDER BY created DESC",(str(clan_gid),)).fetchall()
-    else:
-        rows=db().execute("SELECT * FROM clan_applications WHERE clan_gid=? AND applicant_uid=? ORDER BY created DESC",
-            (str(clan_gid),str(uid))).fetchall()
+    check(archive is None or type(archive) is bool,"Неверный фильтр заявок.")
+    sql="SELECT * FROM clan_applications WHERE clan_gid=?"
+    args=[str(clan_gid)]
+    if not (is_dev or is_owner):
+        sql+=" AND applicant_uid=?"
+        args.append(str(uid))
+    if archive is not None:
+        sql+=" AND status"+("!=" if archive else "=")+"'pending'"
+    rows=db().execute(sql+" ORDER BY "+("updated" if archive else "created")+" DESC,id DESC",args).fetchall()
     return [dict(r) if is_dev or is_owner else {k:r[k] for k in ('id','clan_gid','message','status','created','updated','reason')} for r in rows]
 
 def clan_application_decide(app_id,uid,status,reason=""):

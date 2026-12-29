@@ -90,6 +90,7 @@ async def run():
                 await post("tech","choose",dict(gid=str(g.id)),200)
                 await state("tech")
                 await post("tech","developer",dict(op="plan",gid=str(g.id),plan="Pro"),403)
+                await post("tech","developer",dict(op="license_history",gid=str(g.id)),403)
                 interaction=N(guild=g,user=member)
                 ac.authorize(s,interaction,"wipe")
                 rejected(lambda:ac.authorize(s,interaction,"play"))

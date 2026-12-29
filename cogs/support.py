@@ -2,7 +2,7 @@ from ..core import window as private_window
 import render_budget
 """Guild-local tickets. Only the bot writes to the internal review channels."""
 
-import asyncio, time, io, logging, secrets
+import asyncio, time, io, logging, secrets, re
 from datetime import datetime
 import discord as d
 from ..core import access as ac, layout, health, dispatch
@@ -54,10 +54,37 @@ migration = asyncio.Lock()
 pending = {}
 appointments = {}
 now = lambda: int(time.time())
+complaints = {"anon", "report", "boss"}
+
+
+def discord_admin(b, m):
+    g = getattr(m, "guild", None)
+    return bool(g and g.id == b.s.get("guild") and not m.bot and
+                (m.id == g.owner_id or getattr(getattr(m, "guild_permissions", None), "administrator", False)))
+
+
+def complaint_text(value):
+    value = re.sub(r"https?://\S+", " ", str(value)).casefold().strip()
+    words = re.findall(r"[^\W\d_]+", value)
+    letters = "".join(words)
+    return (len(letters) >= 8 and len(set(letters)) >= 5
+            and sum(len(w) >= 2 for w in words) >= 2
+            and not re.search(r"(.)\1{5,}", letters)
+            and not (len(words) >= 3 and len(set(words)) < 2)
+            and not all(w in {"test", "тест", "asdf", "qwerty", "фыва", "йцукен"} for w in words))
+
+
+def complaint_wait(b, own):
+    pause = max(1, min(1440, int(b.s.get("support_complaint_cooldown", 15)))) * 60
+    return max(0, max((z["created"] + pause - now() for z in own if z["kind"] in complaints), default=0))
 
 
 def tickets(b):
     return b.s.setdefault("support_cases", {})
+
+
+def has_pending(s):
+    return any(z.get("dirty") or z.get("state",7)<7 for z in s.get("support_cases",{}).values())
 
 
 def staff(b, m):
@@ -353,6 +380,7 @@ async def graphic(b, num, z):
                 "ОБРАЩЕНИЕ  /  " + num,
                 lines,
                 instrument_kind=style,
+                winter=True,
             )
     except Exception:
         logging.exception("Графика поддержки")
@@ -394,6 +422,10 @@ async def store_card(b, g, num, z, pic):
         return
     ow = permissions(b, g, z)
     if not ch:
+        from bunker_installation import active
+        if not active(b.s,"tickets") or not ac.enabled(b.s,"tickets"):
+            # Existing replies can still reach their author. Do not recreate disabled channels.
+            return
         cat = g.get_channel(b.s["cats"].get("ТИКЕТЫ", 0))
         if not cat:
             raise ValueError("Категория ТИКЕТЫ отсутствует. Проверьте /settings.")
@@ -608,6 +640,10 @@ def new_case(b, m, kind, x, target=None):
     b.check(
         kind in types and x and x[0].strip(), "Нет описания. Напишите, что произошло."
     )
+    if kind in complaints:
+        b.check(complaint_text(x[0]), "Опишите, что произошло, обычными словами (хотя бы два слова). Цифры, повторения и тестовый текст не принимаются.")
+        wait = complaint_wait(b, own)
+        b.check(not wait, f"Новая жалоба доступна <t:{now()+wait}:R>. Дополните существующее обращение через /support.")
     b.check(
         not any(z["kind"] == kind and z["state"] < 5 for z in own),
         "Уже есть открытое обращение этого типа. Дополните его в «Мои обращения».",
@@ -780,6 +816,7 @@ async def route(b, i, args, x):
             "Действие недоступно. Откройте /support на сервере.",
         )
     admin = ac.level(s, m) == 3
+    native_admin = bool(i.guild and discord_admin(b, m))
     templates = s.setdefault("support_templates", defaults.copy())
 
     async def say(text="", view=None, embed=None):
@@ -793,6 +830,11 @@ async def route(b, i, args, x):
 
     if op in ("tech", "techpick", "techyes", "techno"):
         return await appoint(b, i, a, val)
+    if op == "existing":
+        links=["support.mine|Мои обращения"]
+        if staff(b,m):
+            links.extend(["support.queue|Открытые","support.archive|Архив"])
+        return await say("Приём отключён. Ранее созданные обращения доступны.",b.buttons(*links))
     if op == "home":
         v = b.buttons(*panel(b, g)[2])
         if staff(b, m):
@@ -1010,6 +1052,29 @@ async def route(b, i, args, x):
         )
     num = a[1] if len(a) > 1 else val
     z = rows.get(num)
+    # Native administrators may close even their own case. Do not grant
+    # access to its author, assignment, replies or the normal review controls.
+    if native_admin and z and (op == "adminclose" or (op == "stateask" and len(a) > 2 and a[2] == "5")):
+        b.check(z["state"] < 5, "Обращение уже закрыто.")
+        token = secrets.token_hex(8)
+        for key, entry in list(pending.items()):
+            if entry[0] < now():
+                pending.pop(key, None)
+        pending[token] = (now()+30, uid, num, len(z["log"]), "", 5)
+        return await say("Закрыть обращение №" + num + "? Действие будет записано в журнал.", b.buttons(
+            f"support.admincommit.{num}.{token}|Подтвердить закрытие"))
+    if op == "admincommit":
+        b.check(native_admin and z and len(a) == 3, "Требуется право Discord «Администратор».")
+        await private_window.defer(i, ephemeral=True, thinking=True)
+        async with gate:
+            item = pending.pop(a[2], None)
+            b.check(item and item[0] >= now() and item[1:4] == (uid, num, len(z["log"]))
+                    and item[4:] == ("", 5) and z["state"] < 5
+                    and discord_admin(b, m), "Подтверждение устарело.")
+            change(z, 5, uid, "Закрыто администратором Discord")
+            b.db.save()
+        health.log(b, g, uid, "Поддержка №" + num, "Закрыто администратором Discord")
+        return await say(f"Обращение №{num} закрыто.")
     b.check(
         z and (z["author"] == uid or allowed(b, m, z)),
         "Обращение недоступно. Откройте свою очередь через /support.",
@@ -1033,6 +1098,8 @@ async def route(b, i, args, x):
                         label="Дополнить обращение", custom_id="b7:support.add." + num
                     )
                 )
+                if native_admin:
+                    v.add_item(d.ui.Button(label="Закрыть", custom_id="b7:support.adminclose." + num))
             else:
                 v.add_item(
                     d.ui.Button(
@@ -1142,8 +1209,9 @@ async def route(b, i, args, x):
                 b.db.save()
                 return await say("Спасибо за оценку!")
             if op == "reopen":
+                from bunker_installation import active
                 b.check(
-                    ac.enabled(s, "tickets"), "Приём временно закрыт. Повторите позже."
+                    active(s,"tickets") and ac.enabled(s, "tickets"), "Приём временно закрыт. Повторите позже."
                 )
                 b.check(
                     not any(
@@ -1162,7 +1230,7 @@ async def route(b, i, args, x):
                 z["agent"] = 0
             else:
                 b.check(
-                    z["state"] < 5 and x[0].strip(),
+                    op == "add" and z["state"] < 5 and x and x[0].strip(),
                     "Обращение закрыто или текст пуст. Проверьте историю.",
                 )
                 b.check(
@@ -1274,7 +1342,7 @@ async def tick(b, g):
                     change(z, 7, 0, "Архивировано без ответа")
             if state in (5, 6) and t - z["changed"] >= 86400:
                 change(z, 7, 0, "Архивировано")
-            if state < 7 and not g.get_channel(z.get("channel", 0)):
+            if state < 7 and b.running04("tickets") and not g.get_channel(z.get("channel", 0)):
                 z["dirty"] = True
             if z.get("dirty") and t >= z.get("retry", 0):
                 if processed >= 2:

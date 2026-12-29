@@ -5,7 +5,7 @@ import asyncio
 
 layout = {
     "КПП": "вступить-в-клан устав справочник",
-    "УВЕДОМЛЕНИЯ": "сборы мейн турниры",
+    "УВЕДОМЛЕНИЯ": "сборы мейн турниры вайпы",
     "ПОДДЕРЖКА": "тикеты",
     "ПРОГРЕСС": "профиль рейтинг консоль",
     "БУНКЕР": "общение медиа отпуск контракты База Рейд Музыка Создать АФК",
@@ -39,8 +39,8 @@ display = {
     "Сортировщик": "Сортировщик",
     "Фармила": "Фермер",
     "Фермер / Крафтер": "Фермер",
-    "Основа": "Мейн стак",
-    "Рекрут": "Основа",
+    "Основа": "Основа / Мейн стак",
+    "Рекрут": "Рекрут",
     "Гость": "Гость / Кандидат",
 }
 
@@ -385,8 +385,6 @@ async def sync_access(b,g):
         target=role_overwrites(g,desired)
         old=row["applied"]
         for rid in sorted(old.keys() | target.keys(),key=lambda value:value in target):
-            if old.get(rid)==target.get(rid):
-                continue
             if b.busy or s.get("rev8",0)!=revision or not remaining:
                 if changed:
                     b.db.save()
@@ -395,8 +393,22 @@ async def sync_access(b,g):
             if not role:
                 continue
             actual=channel.overwrites_for(role)
-            if [x.value for x in actual.pair()]!=old.get(rid,[0,0]):
-                warnings.append(f"{key} · роль {rid} · права изменены вручную")
+            previous=old.get(rid,[0,0])
+            current=[x.value for x in actual.pair()]
+            if current!=previous:
+                # Show what changed rather than a repeated opaque role ID.
+                labels={"view_channel":"Просмотр канала","send_messages":"Отправка сообщений",
+                        "connect":"Подключение","speak":"Говорить","manage_channels":"Управление каналами",
+                        "manage_roles":"Управление ролями","read_message_history":"История сообщений",
+                        "attach_files":"Вложения","embed_links":"Встроенные ссылки"}
+                before=d.PermissionOverwrite.from_pair(d.Permissions(previous[0]),d.Permissions(previous[1]))
+                after=d.PermissionOverwrite.from_pair(d.Permissions(current[0]),d.Permissions(current[1]))
+                names={None:"наследуется",True:"разрешено",False:"запрещено"}
+                diffs=[f"{labels.get(n,n)}: {names[v]} → {names[getattr(after,n)]}"
+                       for n,v in before if v!=getattr(after,n)]
+                warnings.append(f"{key} · {role.name} ({rid}) · права изменены вручную: "+", ".join(diffs))
+                continue
+            if old.get(rid)==target.get(rid):
                 continue
             if not channel.permissions_for(g.me).manage_roles:
                 warnings.append(f"{key} · нет права управлять ролями")

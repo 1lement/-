@@ -7,9 +7,7 @@ const discordLabels={
 }
 async function discordPage(form,key,data){
  const call=(op,patch)=>api('discord',{op,gid:data.gid,...patch})
- const wait=el('div',form,'','skeleton')
  const index=await call('index')
- wait.remove()
  if(!form.isConnected)return
  const roles=key==='roleEdit',rights=key==='overwrites'
  const kinds={text:'Текстовый канал',voice:'Голосовой канал',category:'Категория',news:'Канал объявлений'}
@@ -18,9 +16,9 @@ async function discordPage(form,key,data){
  const split=el('div',form,'','object-layout')
  const nav=pane(split,roles?'Доступные роли':'Каналы сервера')
  const editor=el('div',split)
- let changed=false,run=0
+ let changed=false,run=0,selectedObject
  function mark(value){
-   changed=value;form.dispatchEvent(new Event(value?'draft':'clean'))
+   changed=value;const dock=editor.querySelector('.object-dock');if(dock)dock.hidden=!value;form.dispatchEvent(new Event(value?'draft':'clean'))
  }
  function allowed(){return !changed||confirm('Сбросить изменения объекта Discord?')}
  const entries=[]
@@ -33,13 +31,15 @@ async function discordPage(form,key,data){
    const b=action(menu,'',()=>select(obj),'object-button')
    b.innerHTML=symbol(roles?'Shield':({voice:'Headphones',category:'Folder'})[obj.type]||'Hash')
    if(roles&&obj.color!=='#000000')b.firstChild.style.color=obj.color
-   el('b',b,obj.name)
+   const labels=el('span',b,'','binding-nav-label')
+   el('b',labels,obj.name);el('small',labels,obj.id)
    b.title=obj.id
    entries.push([b,obj])
  }
  async function select(obj){
    if(!allowed())return
    mark(false)
+   selectedObject=obj
    const stamp=++run
    for(const [b,o] of entries)b.setAttribute('aria-pressed',String(o===obj))
    editor.replaceChildren()
@@ -53,6 +53,12 @@ async function discordPage(form,key,data){
        if(!obj)return
        const available=index.roles.filter(r=>r.overwrite)
        if(!available.length)return el('p',box,'Нет доступных ролей. Проверьте права бота и иерархию.')
+       findBox(box,'Найти роль для настройки доступа',q=>{
+         const chosen=role.value
+         role.replaceChildren()
+         for(const r of available.filter(r=>r.id===chosen||(r.name+' '+r.id).toLowerCase().includes(q)))role.add(new Option(r.name,r.id))
+         role.value=chosen
+       })
        const role=editField(box,'Роль',available[0].id,'select',()=>{},{items:available.map(r=>[r.id,r.name])})
        const panel=el('div',box)
        let current=role.value,choice=0
@@ -63,12 +69,24 @@ async function discordPage(form,key,data){
          const response=await call('channel',{channel:obj.id,role:current})
          if(stamp!==run||seq!==choice||!panel.isConnected)return
          const values={}
+         const table=el('div',panel,'','permission-table')
          for(const [k,v] of Object.entries(response.values)){
-           editField(panel,discordLabels[k]||k,String(v),'select',n=>{
-             if(n===String(v))delete values[k]
-             else values[k]=n==='null'?null:n==='true'
-             mark(Object.keys(values).length>0)
-           },{items:[['null','Наследовать'],['true','Разрешить'],['false','Запретить']]})
+           const row=el('div',table,'','permission-row')
+           el('b',row,discordLabels[k]||k)
+           const options=el('div',row,'','permission-segments')
+           let chosen=String(v)
+           const buttons=[]
+           for(const [n,label] of [['null','Наследовать'],['true','Разрешить'],['false','Запретить']]){
+             const btn=action(options,label,()=>{
+               chosen=n
+               if(n===String(v))delete values[k]
+               else values[k]=n==='null'?null:n==='true'
+               for(const [b,key] of buttons)b.setAttribute('aria-pressed',String(key===chosen))
+               row.classList.toggle('edited',Object.hasOwn(values,k))
+               mark(Object.keys(values).length>0)
+             },'permission-'+n)
+             buttons.push([btn,n]);btn.setAttribute('aria-pressed',String(n===chosen))
+           }
          }
          submit(panel,'overwrite',{channel:obj.id,role:current,values},()=>Object.keys(values).length>0)
        }
@@ -78,11 +96,16 @@ async function discordPage(form,key,data){
      if(roles){
        op='role-save'
        payload={role:obj?.id,name:obj?.name||'',color:obj?.color||'#CD412B',hoist:!!obj?.hoist,permissions:[...(obj?.permissions||[])]}
+       const rolePreview=el('div',box,'','discord-role-preview')
+       rolePreview.insertAdjacentHTML('afterbegin',symbol('Shield'));const previewText=el('strong',rolePreview)
        bind(box,'name','Название','text',{maxLength:100,required:true})
        bind(box,'color','Цвет','color')
+       const refreshRole=()=>{previewText.textContent=payload.name||'Новая роль';rolePreview.style.color=payload.color==='#000000'?'#dce4ef':payload.color}
+       box.addEventListener('input',refreshRole);refreshRole()
        toggleControl(box,'Отдельная группа участников',payload.hoist,n=>{payload.hoist=n;mark(true)})
        const perms=pane(editor,'Разрешения','Остальные права остаются без изменений.')
-       for(const permission of index.basic)toggleControl(perms,discordLabels[permission],payload.permissions.includes(permission),n=>{
+       const grid=el('div',perms,'','setting-grid')
+       for(const permission of index.basic)toggleControl(grid,discordLabels[permission]||permission,payload.permissions.includes(permission),n=>{
          payload.permissions=n?[...payload.permissions,permission]:payload.permissions.filter(k=>k!==permission);mark(true)
        })
      }else{
@@ -109,9 +132,11 @@ async function discordPage(form,key,data){
    }catch(e){if(stamp===run)el('p',box,actionError(e),'warn')}
  }
  function submit(node,op,payload,valid=()=>true){
-   const dock=el('div',node,'','savebar')
-   el('p',dock,'Изменения применятся в Discord.')
-   action(dock,'Применить',async()=>{
+   const dock=el('div',node,'','savebar dock object-dock')
+   dock.hidden=!changed
+   el('div',dock,'Есть несохранённые изменения')
+   action(dock,'Сбросить',()=>{mark(false);select(selectedObject)})
+   const commit=action(dock,'Сохранить',()=>Desk.run(commit,async()=>{
      if(!form.reportValidity()||!valid())return
      if(!confirm('Применить изменения в Discord на сервере «'+data.guild+'»?'))return
      form.inert=true
@@ -120,9 +145,9 @@ async function discordPage(form,key,data){
        mark(false);toast('Discord подтвердил сохранение')
        const current=await api('state')
        if(form.isConnected&&current.gid===data.gid)dashboard(current)
-     }catch(e){toast(actionError(e))}finally{form.inert=false}
-   },'primary')
+     }finally{form.inert=false}
+   }),'primary')
  }
  if(objects.length||canCreate)await select(objects[0]||null)
- else el('p',editor,'Нет доступных объектов. Проверьте разрешения и иерархию ролей.')
+ else Desk.empty(editor,'Нет доступных объектов','Проверьте разрешения и иерархию ролей.','Диагностика',()=>location.assign('/panel?section=diagnostics'),'Lock')
 }

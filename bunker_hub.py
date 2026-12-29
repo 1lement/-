@@ -23,7 +23,8 @@ def view(b,g):
         if z.get("reviewer"):
             staff[b.nick(g,z["reviewer"])]+=1
         applications.append(dict(id=k,name=b.nick(g,z["u"]),summary=z.get("summary",""),signal=z["signal"],
-            closed=z["closed"],poll=list(z.get("poll",{}).values()),interview=z.get("interview"),trial=z.get("trial_until")))
+            closed=z["closed"],poll=list(z.get("poll",{}).values()),interview=z.get("interview"),trial=z.get("trial_until"),
+            finished=z.get("finished"),reviewer=b.nick(g,z["reviewer"]) if z.get("reviewer") else ""))
     events=[]
     for k,e in sorted(s["events"].items(),key=lambda item:item[1]["start"],reverse=True)[:60]:
         start=e["start"]
@@ -36,8 +37,11 @@ def view(b,g):
                 seconds=e.get("seconds",{}).get(u,0),team=e.get("teams",{}).get(u,""),credited=u in credited)
                 for u in e["invited"]]))
     return dict(rev=s.get("rev8",0),safeRev=s.get("safe_rev",0),objects=objects,config=config,defaults=b.plus.DEFAULT,
-        calendar=s.get("calendar",[]),kinds=[k for k in s["rate"] if k!="Антирейд"],
-        events=sorted(events,key=lambda e:e["start"],reverse=True)[:60],staff=dict(staff),applications=applications[::-1][:100],
+        calendar=s.get("calendar",[]),calendar_problem=b.plus.calendar_problem(b,g),
+        kinds=[k for k in s["rate"] if k!="Антирейд"],
+        events=sorted(events,key=lambda e:e["start"],reverse=True)[:60],staff=dict(staff),
+        applications=[a for a in reversed(applications) if not a["closed"]],
+        application_archive=sorted((a for a in applications if a["closed"]),key=lambda a:a["finished"] or 0,reverse=True),
         monitor=s.get("monitor",{}),seasons=[dict(name=k,count=len(v),top=[(b.nick(g,u),n) for u,n in v[:5]]) for k,v in list(s["archive"].items())[-12:] if isinstance(v,list) and all(isinstance(t,list) and len(t)==2 and str(t[0]).isdecimal() for t in v[:5])],
         memberList=[[str(m.id),m.display_name] for m in g.members if not m.bot])
 
@@ -78,7 +82,8 @@ def validate_plus(b,v):
     ids=v["servers"].split()
     require(len(ids)<=4 and all(re.fullmatch("[0-9]{1,14}",n) for n in ids),"До четырёх числовых ID BattleMetrics через пробел.")
     if v['wipe']!=b.plus.config(s)['wipe']:
-        from bunker_center import history
+        from bunker_center import history,enabled
+        require(enabled(b),'WIPE CENTER отключён.')
         require(not s.get('plan08'),'Завершите план в WIPE CENTER перед сменой даты.')
         require(not any(h['wipe']==v['wipe'] for h in history(s)),'Эта дата уже в архиве.')
     patch["plus"]=v
@@ -102,6 +107,9 @@ async def handle(b,g,uid,d):
     if op=="config":
         patch=validate_plus(b,v)
     elif op=="calendar":
+        require(s.get("ready"),"Завершите настройку сервера в разделе «Модули».")
+        problem=b.plus.calendar_problem(b,g,v.get("room") if isinstance(v.get("room"),str) else None)
+        require(not problem,problem)
         require(v.get("kind") in s["rate"] and v["kind"]!="Антирейд")
         require(v.get("repeat") in (0,1,7) and type(v.get("must")) is bool and v.get("room") in ("База","Рейд"))
         entries=[r for r in s.get("calendar",[]) if r["repeat"] or r["next"]>time.time()]
@@ -158,6 +166,10 @@ async def handle(b,g,uid,d):
     else:
         raise web.HTTPBadRequest()
     commit(b,g,uid,patch,op)
+    if op=="calendar" and v["next"]-time.time()<=120:
+        # A near-term event cannot wait for the next one-minute supervision pass.
+        b.roster(g)
+        b.plus.schedule(b,int(time.time()),g)
     result=view(b,g)
     if op=="interview":
         c=g.get_channel(z["c"])
